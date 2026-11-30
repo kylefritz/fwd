@@ -338,7 +338,12 @@ final class SSHTestServer {
         // Sessions are children of our listener; collect them before it exits.
         let children = Self.childPIDs(of: listener)
         p.terminate()
-        p.waitUntilExit()
+        // Not waitUntilExit(): it waits on this thread's run loop, and an
+        // async test can get here on a different thread than the one that
+        // started sshd, where nothing wakes it. It hung for good that way.
+        let deadline = Date().addingTimeInterval(5)
+        while p.isRunning, Date() < deadline { usleep(10_000) }
+        if p.isRunning { kill(listener, SIGKILL) }
         for child in children {
             for grandchild in Self.childPIDs(of: child) { kill(grandchild, SIGKILL) }
             kill(child, SIGKILL)

@@ -75,7 +75,29 @@ public struct HostCard: Identifiable, Equatable, Sendable {
     /// Another program keeps starting ssh to this host and fwd isn't
     /// connected to it, so those may each be opening a sign-in tab.
     public var outsideTries: OutsideTries? = nil
+    /// Other programs' ssh to this host can't open its sign-in page (#36).
+    public var guarded = false
+    /// Sign-in pages the guard has kept from opening since fwd started.
+    public var guardKept = 0
     public var id: String { name }
+
+    public init(name: String, state: HostState, statusLine: String, pills: [Pill], configPills: [ConfigPill],
+                lastError: String?, inConfig: Bool, screenSharing: Bool? = nil, off: Bool = false,
+                outsideTries: OutsideTries? = nil, guarded: Bool = false, guardKept: Int = 0) {
+        self.name = name
+        self.state = state
+        self.statusLine = statusLine
+        self.pills = pills
+        self.configPills = configPills
+        self.lastError = lastError
+        self.inConfig = inConfig
+        self.screenSharing = screenSharing
+        self.off = off
+        self.outsideTries = outsideTries
+        self.guarded = guarded
+        self.guardKept = guardKept
+    }
+
     /// Hosts with nothing to show are listed compactly instead of as a card.
     public var isProminent: Bool { !pills.isEmpty || !configPills.isEmpty }
 }
@@ -165,6 +187,10 @@ public final class AppModel: ObservableObject {
     /// This many in the window is a loop worth telling you about.
     static let outsideNoticeAt = 3
     private var lookingForSessions = false
+    /// Hosts whose sign-in page other programs' ssh can't open, and how many
+    /// pages each guard has kept from opening since fwd started.
+    private var guardedHosts: Set<String> = []
+    private var guardKept: [String: Int] = [:]
 
     struct ScreenSharingUse {
         let port: String
@@ -227,6 +253,9 @@ public final class AppModel: ObservableObject {
         }
         offHosts = store.loadOffHosts()
         if !offHosts.isEmpty { log.write("hosts turned off: \(offHosts.sorted().joined(separator: ", "))") }
+        guardedHosts = SSHGuard.guarded(paths: paths)
+        if !guardedHosts.isEmpty { log.write("guard: on for \(guardedHosts.sorted().joined(separator: ", "))") }
+        for host in guardedHosts { SSHGuard.resetKept(host: host, paths: paths) }
         reloadSSHConfig()
         openSessions = await userSessions().sessions
         await reloadPorts(initial: true)
@@ -268,6 +297,7 @@ public final class AppModel: ObservableObject {
         if store.portsModified() != portsStamp { await reloadPorts(initial: false) }
         reloadSSHConfigIfChanged()
         if ticks % 2 == 0 { await refreshUserSessions() }
+        if ticks % 2 == 0 { checkGuards() }
         if ticks % 5 == 0, !screenSharing.isEmpty { await checkScreenSharing() }
         if visible, ticks % 3 == 0 { await refreshLiveStatus() }
     }
@@ -309,6 +339,51 @@ public final class AppModel: ObservableObject {
         // The card's count grows with each new one and runs out with time.
         if !outsideTries.isEmpty { rebuild() }
         for (host, session) in sessions { await session.setUserSession(hasUserSession(host)) }
+    }
+
+    /// Counts the sign-in pages each guard has kept from opening, and says
+    /// so in the log: the first three, then every tenth.
+    func checkGuards() {
+        var changed = false
+        for host in guardedHosts {
+            let now = SSHGuard.kept(host: host, paths: paths)
+            let before = guardKept[host] ?? 0
+            guard now != before else { continue }
+            guardKept[host] = now
+            changed = true
+            guard now > before else { continue }
+            if now <= 3 || now / 10 != before / 10 {
+                log.write("guard: kept a sign-in page from opening for an ssh that something other than fwd started "
+                          + "(\(now) since fwd started)", host: host)
+            }
+        }
+        if changed { rebuild() }
+    }
+
+    /// Turns a host's guard on or off (#36). On, fwd's file gets a block
+    /// for the host and the ssh config an Include line for that file, if
+    /// it has none yet.
+    public func setGuard(host: String, on: Bool) async throws {
+        guard on != guardedHosts.contains(host) else { return }
+        do {
+            if on {
+                try await SSHGuard.turnOn(host: host, paths: paths, log: log,
+                                          shell: ProcessInfo.processInfo.environment["SHELL"])
+                guardedHosts.insert(host)
+            } else {
+                try SSHGuard.turnOff(host: host, paths: paths, log: log)
+                guardedHosts.remove(host)
+            }
+        } catch {
+            // The panel and the command line both come through here, so
+            // the log has the reason whichever was used.
+            log.write("guard: couldn't turn it \(on ? "on" : "off"): \(error)", host: host)
+            throw error
+        }
+        guardKept[host] = nil
+        // fwd wrote the ssh config itself; don't read that as a hand edit.
+        reloadSSHConfig()
+        rebuild()
     }
 
     /// ssh matches host names case-insensitively, and so does this.
@@ -370,10 +445,18 @@ public final class AppModel: ObservableObject {
         // `ssh -G` per host is slow for big configs, so it runs off to the side.
         forwardsLoad?.cancel()
         let paths = self.paths
+        let log = self.log
         forwardsLoad = Task { [weak self] in
             let problem = await ConfigForwards.configProblem(paths: paths)
             if Task.isCancelled { return }
             self?.noteConfigProblem(problem)
+            // A guarded host's ProxyCommand may be what changed.
+            if !SSHGuard.read(paths: paths).isEmpty {
+                let guarded = await SSHGuard.refresh(paths: paths, log: log,
+                                                     shell: ProcessInfo.processInfo.environment["SHELL"])
+                if Task.isCancelled { return }
+                self?.noteGuarded(guarded)
+            }
             var found: [String: [ConfigForward]] = [:]
             for host in hosts {
                 if Task.isCancelled { return }
@@ -385,6 +468,13 @@ public final class AppModel: ObservableObject {
             self.configForwards = found
             await self.refreshLiveStatus()
         }
+    }
+
+    private func noteGuarded(_ hosts: Set<String>) {
+        guard hosts != guardedHosts else { return }
+        guardedHosts = hosts
+        guardKept = guardKept.filter { hosts.contains($0.key) }
+        rebuild()
     }
 
     private func noteConfigProblem(_ problem: String?) {
@@ -856,7 +946,8 @@ public final class AppModel: ObservableObject {
                             lastError: session?.lastError, inConfig: inConfig.contains(name),
                             screenSharing: session?.listening.map { $0.contains(ScreenSharing.remotePort) },
                             off: offHosts.contains(name),
-                            outsideTries: outsideNotice(name, state: state))
+                            outsideTries: outsideNotice(name, state: state),
+                            guarded: guardedHosts.contains(name), guardKept: guardKept[name] ?? 0)
         }
         // Hosts in use first, in config order; the stable sort keeps that order.
         built.sort { rank($0) < rank($1) }
@@ -864,7 +955,7 @@ public final class AppModel: ObservableObject {
 
         let states = sessions.values.map(\.state)
         let newOverall: OverallState
-        if fileError != nil || built.contains(where: { $0.outsideTries != nil }) || states.contains(where: {
+        if fileError != nil || built.contains(where: { $0.outsideTries != nil && !$0.guarded }) || states.contains(where: {
             if case .needsAttention = $0 { return true }
             return $0 == .retrying || $0 == .connecting
         }) {

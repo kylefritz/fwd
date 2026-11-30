@@ -15,11 +15,14 @@ public enum Shell {
     /// then killed, and the call reports status -1 whatever the child does.
     /// It also doesn't wait on output pipes once the program has exited, so
     /// a background process that inherited them can't hold the call open.
-    public static func run(_ executable: String, _ arguments: [String], timeout: TimeInterval = 20) async -> ShellResult {
+    /// `environment` replaces what the program inherits; nil passes fwd's own on.
+    public static func run(_ executable: String, _ arguments: [String], timeout: TimeInterval = 20,
+                           environment: [String: String]? = nil) async -> ShellResult {
         await withCheckedContinuation { continuation in
             let process = Process()
             process.executableURL = URL(fileURLWithPath: executable)
             process.arguments = arguments
+            if let environment { process.environment = environment }
             let out = Pipe()
             let err = Pipe()
             process.standardInput = FileHandle.nullDevice

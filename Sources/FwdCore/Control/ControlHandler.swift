@@ -54,6 +54,7 @@ public final class ControlHandler {
             case "remove": return try await remove(request)
             case "keep": return try await keep(request)
             case "connect": return try await connect(request)
+            case "guard": return try await guardHost(request)
             case "screen": return try await screen(request)
             case "code": return try await code(request)
             case "try": return try await tryBuild(request)
@@ -242,6 +243,27 @@ public final class ControlHandler {
             if let error = stuck(card) { return .failure(error, host: HostInfo(card: card)) }
             return card.state == .connected ? .success(host: HostInfo(card: card)) : nil
         }
+    }
+
+    /// Turns a host's guard on, or off with `--off` (#36). The host is always
+    /// named: this edits the ssh config, so it never guesses which one.
+    private func guardHost(_ request: ControlRequest) async throws -> ControlReply {
+        guard request.args.count == 1, let host = request.args.first else {
+            throw ControlError.usage("say which host, like: fwd guard devbox (or: fwd guard devbox --off)")
+        }
+        guard let card = card(host) else { throw ControlError.usage("\"\(host)\" isn't a host fwd knows") }
+        guard card.inConfig || request.off else {
+            throw ControlError.failed("\(host) isn't in your ssh config, so there is nothing to guard")
+        }
+        do {
+            try await model.setGuard(host: host, on: !request.off)
+        } catch let error as SSHGuard.Failure {
+            throw ControlError.failed("\(error)")
+        }
+        let message = request.off
+            ? "\(host) is no longer guarded: any ssh to it can open its sign-in page."
+            : "\(host) is guarded: only fwd's Sign In button (or an ssh run with \(SSHGuard.exemption)=1) opens its sign-in page."
+        return .success(message: message)
     }
 
     private func screen(_ request: ControlRequest) async throws -> ControlReply {

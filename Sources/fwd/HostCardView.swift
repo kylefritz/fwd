@@ -97,6 +97,11 @@ struct HostCardView: View {
             if !card.inConfig {
                 Text("not in ssh config").font(.caption).foregroundStyle(.secondary)
             }
+            if card.guarded {
+                Image(systemName: "lock.shield").font(.caption).foregroundStyle(.secondary)
+                    .help(guardedHelp)
+                    .accessibilityLabel(Text(verbatim: "Guarded. \(guardedHelp)"))
+            }
             Spacer(minLength: 0)
             if card.state == .standby {
                 Button("Connect") { Task { await model.connect(host: card.name) } }
@@ -119,8 +124,14 @@ struct HostCardView: View {
             }
             if card.inConfig {
                 if !card.pills.isEmpty { Divider() }
-                Button("Open in Terminal") { app.openInTerminal(host: card.name) }
+                Button("Open in Terminal") { app.openInTerminal(host: card.name, guarded: card.guarded) }
                     .help("Runs ssh \(card.name). fwd connects while that session is open.")
+            }
+            if card.inConfig || card.guarded {
+                Button(card.guarded ? "Stop Guarding Its Sign-in Page" : "Guard Its Sign-in Page") { setGuard(!card.guarded) }
+                    .help(card.guarded
+                          ? "Any program's ssh to \(card.name) can open its sign-in page again. Takes fwd's block for \(card.name) out of the file your ssh config includes."
+                          : "For a host that signs in through a browser. Other programs' ssh to \(card.name) can no longer open the sign-in page; fwd's Sign In button still does. Adds one Include line at the top of your ssh config.")
             }
             Divider()
             TurnOffHostButton(host: card.name, model: model)
@@ -146,7 +157,7 @@ struct HostCardView: View {
                 } else {
                     Button("Retry") { Task { await model.connect(host: card.name) } }
                 }
-                Button("Open in Terminal") { app.openInTerminal(host: card.name) }
+                Button("Open in Terminal") { app.openInTerminal(host: card.name, guarded: card.guarded) }
                     .help("Runs ssh \(card.name) so you can answer whatever ssh is asking for")
             }
             .controlSize(.small)
@@ -155,12 +166,36 @@ struct HostCardView: View {
 
     /// Something other than fwd keeps starting ssh to this host. Says so,
     /// since each of those can open a sign-in tab that looks like fwd's.
-    private func outsideTries(_ outside: OutsideTries) -> some View {
+    @ViewBuilder private func outsideTries(_ outside: OutsideTries) -> some View {
         let by = outside.startedBy.isEmpty ? "" : " (started by \(outside.startedBy))"
-        return Text("Something else on this Mac keeps starting ssh to \(card.name): \(outside.count) times in the last 10 minutes\(by). "
-             + "If \(card.name) wants a sign-in, each try can open a browser tab. Those aren't fwd's, and they stop once you've signed in.")
-            .font(.caption).foregroundStyle(.orange)
-            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        let what = "Something else on this Mac keeps starting ssh to \(card.name): \(outside.count) times in the last 10 minutes\(by). "
+        if card.guarded {
+            Text(what + "\(card.name) is guarded, so none of them can open its sign-in page."
+                 + (card.guardKept > 0 ? " \(card.guardKept) kept from opening since fwd started." : ""))
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(what + "If \(card.name) wants a sign-in, each try can open a browser tab. Those aren't fwd's, and they stop once you've signed in.")
+                    .font(.caption).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                if card.inConfig {
+                    Button("Guard \(card.name)") { setGuard(true) }
+                        .controlSize(.small)
+                        .help("Other programs' ssh to \(card.name) can no longer open its sign-in page; fwd's Sign In button still does. Adds one Include line at the top of your ssh config. Turn it off in the ••• menu.")
+                }
+            }
+        }
+    }
+
+    private var guardedHelp: String {
+        "Other programs' ssh to \(card.name) can't open its sign-in page; fwd's Sign In button does."
+            + (card.guardKept > 0 ? " \(card.guardKept) kept from opening since fwd started." : "")
+            + " Turn it off in the ••• menu."
+    }
+
+    private func setGuard(_ on: Bool) {
+        Task { do { try await model.setGuard(host: card.name, on: on) } catch { report(error) } }
     }
 
     private var configSection: some View {

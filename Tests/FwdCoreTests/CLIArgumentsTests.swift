@@ -40,6 +40,7 @@ import Testing
             #expect(request([cmd, "devbox"])?.0.cmd == cmd)
         }
         #expect(request(["forward", "status", "3000"])?.0 == ControlRequest(cmd: "forward", args: ["status", "3000"]))
+        #expect(request(["guard", "devbox", "--off"])?.0 == ControlRequest(cmd: "guard", args: ["devbox"], off: true))
     }
 
     @Test func flagsGoAnywhere() throws {
