@@ -52,6 +52,15 @@ public extension ConnectionError {
     /// A page was opened and nobody answered it in time.
     static let signInTimedOut = "\(signInSentence) The page fwd opened wasn't answered. Click Sign In to open it again."
 
+    /// The host's ProxyCommand names a program that isn't installed, or
+    /// isn't anywhere fwd looks. Retrying can't fix that (#34).
+    static func proxyProgramMissing(_ program: String) -> String {
+        let name = (program as NSString).lastPathComponent
+        let install = name == "cloudflared" ? "Install it (brew install cloudflared)" : "Install it"
+        return "This host's ssh config connects through \(program) (its ProxyCommand), which fwd couldn't find. "
+            + "\(install), or write its full path in your ssh config, then click Retry."
+    }
+
     /// Whether `message` is one of the sign-in messages above.
     static func asksToSignIn(_ message: String) -> Bool { message.hasPrefix(signInSentence) }
 }
@@ -79,7 +88,7 @@ struct OpenStandIn {
     /// `env` with the stand-in ahead of everything else on PATH.
     func environment(_ env: [String: String]) -> [String: String] {
         var env = env
-        let path = env["PATH"].flatMap { $0.isEmpty ? nil : $0 } ?? "/usr/bin:/bin:/usr/sbin:/sbin"
+        let path = env["PATH"].flatMap { $0.isEmpty ? nil : $0 } ?? ProxyPath.fallback
         env["PATH"] = dir.path + ":" + path
         return env
     }
@@ -92,6 +101,35 @@ struct OpenStandIn {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         return FileManager.default.fileExists(atPath: asked.path)
+    }
+}
+
+/// The PATH a host's ProxyCommand is looked up on.
+///
+/// An app started from Finder or at login gets `/usr/bin:/bin:/usr/sbin:/sbin`,
+/// not your terminal's PATH, and ssh runs a ProxyCommand as `$SHELL -c`, which
+/// for zsh reads only `.zshenv`. So a proxy Homebrew installed (cloudflared)
+/// was "command not found" in fwd while plain `ssh` in a terminal worked (#34).
+enum ProxyPath {
+    /// Where Homebrew (Apple Silicon, then Intel) and hand installs put programs.
+    static let extras = ["/opt/homebrew/bin", "/usr/local/bin"]
+    static let fallback = "/usr/bin:/bin:/usr/sbin:/sbin"
+
+    /// `env` with each of `extras` that exists and isn't on PATH already
+    /// added at the end, so nothing you put on PATH yourself is overridden,
+    /// and the folders that were added.
+    static func adding(to env: [String: String],
+                       exists: (String) -> Bool = { path in
+                           var isDir: ObjCBool = false
+                           return FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && isDir.boolValue
+                       }) -> (env: [String: String], added: [String]) {
+        let path = env["PATH"].flatMap { $0.isEmpty ? nil : $0 } ?? fallback
+        let have = Set(path.split(separator: ":").map(String.init))
+        let added = extras.filter { !have.contains($0) && exists($0) }
+        guard !added.isEmpty else { return (env, []) }
+        var env = env
+        env["PATH"] = ([path] + added).joined(separator: ":")
+        return (env, added)
     }
 }
 
@@ -326,6 +364,21 @@ public final class SSHConnection: Connection, @unchecked Sendable {
         // When nobody asked for this connection, give it a stand-in that
         // only notes it was asked, so no page appears by itself.
         var standIn: OpenStandIn?
+        // The proxy is looked up on ssh's PATH, which for an app is the bare
+        // system one; add the folders Homebrew installs into (#34).
+        var environment = environment
+        if proxied {
+            let (with, added) = ProxyPath.adding(to: environment)
+            if added.isEmpty {
+                log.write("the ProxyCommand runs with fwd's own PATH; nothing to add to it", host: host)
+            } else {
+                environment = with
+                process.environment = with
+                log.write("added \(added.joined(separator: " and ")) to the end of the PATH this host's "
+                          + "ProxyCommand runs with; fwd's own PATH doesn't have "
+                          + (added.count == 1 ? "it" : "them"), host: host)
+            }
+        }
         if quietSignIn, let proxyCommand {
             do {
                 let made = try OpenStandIn(in: paths.socketDir, name: URL(fileURLWithPath: socketPath).lastPathComponent)
@@ -511,7 +564,55 @@ public final class SSHConnection: Connection, @unchecked Sendable {
         if needsHuman.contains(where: { lowered.contains($0.lowercased()) }) {
             return .needsAttention(message)
         }
+        // Retrying can't install a program, so stop and say what's missing.
+        if let program = missingProxyProgram(stderr) {
+            return .needsAttention(ConnectionError.proxyProgramMissing(program))
+        }
         return .unreachable(proxyFailure(stderr) ?? message)
+    }
+
+    /// The program a host's ProxyCommand names that the shell couldn't find,
+    /// or nil when that isn't why the proxy died (#34). Only read when ssh
+    /// says the proxy closed on it, so a server's banner can't trigger it.
+    static func missingProxyProgram(_ stderr: String) -> String? {
+        let lines = stderr.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard let last = lines.last, last.contains("UNKNOWN port 65535") else { return nil }
+        // A word that is the whole rest of the line, or the whole field before `suffix`.
+        func word(_ text: Substring) -> String? {
+            let name = text.trimmingCharacters(in: .whitespaces)
+            return name.isEmpty || name.contains(where: \.isWhitespace) ? nil : name
+        }
+        func after(_ marker: String, in line: String) -> String? {
+            line.range(of: marker).flatMap { word(line[$0.upperBound...]) }
+        }
+        func before(_ suffix: String, in line: String) -> String? {
+            guard line.hasSuffix(suffix) else { return nil }
+            return line.dropLast(suffix.count).components(separatedBy: ": ").last.flatMap { word(Substring($0)) }
+        }
+        // Only a shell's own complaint counts (or `env`'s, which runs the
+        // proxy on a quiet attempt): a proxy that ran can say "not found"
+        // about a host or a file of its own. bash and sh name themselves by
+        // path, `/bin/bash: line 0: …`.
+        func fromAShell(_ line: String) -> Bool {
+            guard let first = line.split(separator: ":").first else { return false }
+            let name = (String(first) as NSString).lastPathComponent
+            return name == "env" || QuietProxy.shells.contains(name)
+        }
+        for line in lines where fromAShell(line) {
+            // zsh: `zsh:1: command not found: cloudflared`, and for a full
+            // path, `zsh:1: no such file or directory: /opt/x/cloudflared`.
+            // fish: `fish: Unknown command: cloudflared`.
+            // bash, sh: `/bin/bash: line 0: exec: cloudflared: not found`,
+            // `/bin/bash: /opt/x/cloudflared: No such file or directory`.
+            // env: `env: cloudflared: No such file or directory`.
+            if let name = after("command not found: ", in: line) ?? after("no such file or directory: ", in: line)
+                ?? after("Unknown command: ", in: line) ?? before(": command not found", in: line)
+                ?? before(": not found", in: line) ?? before(": No such file or directory", in: line) {
+                return name
+            }
+        }
+        return nil
     }
 
     /// What to show when the host's ProxyCommand died before ssh got through

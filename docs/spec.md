@@ -317,6 +317,14 @@ Connect button.
   "Connection closed by UNKNOWN port 65535". The card shows the proxy's own
   error from the line before instead, and for "connection reset by peer"
   says the network may be blocking the proxy.
+- A ProxyCommand's program is looked up on the PATH fwd gives ssh. An app
+  started from Finder or at login has only the system PATH, so for a host
+  with a ProxyCommand fwd adds `/opt/homebrew/bin` and `/usr/local/bin` to
+  the end of it (those that exist and aren't there already), and logs which.
+  When the shell still says the program isn't found ("command not found",
+  "no such file or directory" and the like, from zsh, bash, sh, fish or
+  `env`), the host goes to "needs attention" with the program's name and
+  what to do, instead of retrying: no retry installs it.
 - Authentication never prompts (`BatchMode=yes`). Anything that needs a human
   puts the host in "needs attention" and stops retrying: a key not loaded in
   the agent, a password-only host, an unknown or changed host key, an expired
