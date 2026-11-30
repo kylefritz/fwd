@@ -124,6 +124,55 @@ import Testing
             == "ssh: connect to host 10.0.0.1 port 22: Operation timed out")
     }
 
+    @Test func aProxyProgramThatIsntInstalledStopsAndNamesIt() {
+        // #34: the card retried forever on "command not found: cloudflared".
+        // Each is what that shell printed for a missing ProxyCommand program.
+        let closed = "\nConnection closed by UNKNOWN port 65535"
+        let cases = [
+            "zsh:1: command not found: cloudflared": "cloudflared",
+            "zsh:1: no such file or directory: /opt/x/cloudflared": "/opt/x/cloudflared",
+            "/bin/bash: line 0: exec: cloudflared: not found": "cloudflared",
+            "/bin/bash: /opt/x/cloudflared: No such file or directory\n"
+                + "/bin/bash: line 0: exec: /opt/x/cloudflared: cannot execute: No such file or directory":
+                "/opt/x/cloudflared",
+            "/bin/sh: line 0: exec: tsh: not found": "tsh",
+            "fish: Unknown command: cloudflared\nfish: \nexec cloudflared access ssh --hostname h\n     ^~~~~~~~~~^":
+                "cloudflared",
+            "env: cloudflared: No such file or directory": "cloudflared",
+        ]
+        for (stderr, program) in cases {
+            #expect(SSHConnection.missingProxyProgram(stderr + closed) == program, "\(stderr)")
+        }
+        let failure = SSHConnection.classify(stderr: "zsh:1: command not found: cloudflared" + closed)
+        #expect(failure == .needsAttention(ConnectionError.proxyProgramMissing("cloudflared")),
+                "retrying can't install it")
+        #expect(failure.message.contains("cloudflared") && failure.message.contains("brew install cloudflared"))
+        #expect(!ConnectionError.proxyProgramMissing("tsh").contains("brew"))
+
+        // A proxy that ran and failed is still worth retrying.
+        #expect(SSHConnection.missingProxyProgram("dial tcp: lookup ssh.example.com: not found" + closed) == nil)
+        #expect(SSHConnection.missingProxyProgram(
+            "open /Users/me/.cloudflared/cert.pem: No such file or directory" + closed) == nil)
+        // So is a host reached directly whose banner uses the words.
+        #expect(SSHConnection.missingProxyProgram("zsh:1: command not found: fortune\nConnection closed by 203.0.113.9 port 22") == nil)
+    }
+
+    @Test func aProxyIsLookedUpInHomebrewsFoldersToo() {
+        // #34: an app started from Finder has only the system PATH.
+        let both = ProxyPath.adding(to: ["PATH": "/usr/bin:/bin", "SHELL": "/bin/zsh"]) { _ in true }
+        #expect(both.env["PATH"] == "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin", "after yours, so yours wins")
+        #expect(both.added == ["/opt/homebrew/bin", "/usr/local/bin"])
+        #expect(both.env["SHELL"] == "/bin/zsh")
+        // Only folders that exist, and never twice.
+        let intel = ProxyPath.adding(to: ["PATH": "/usr/bin"]) { $0 == "/usr/local/bin" }
+        #expect(intel.env["PATH"] == "/usr/bin:/usr/local/bin")
+        let already = ProxyPath.adding(to: ["PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin"]) { _ in true }
+        #expect(already.added.isEmpty && already.env["PATH"] == "/opt/homebrew/bin:/usr/local/bin:/usr/bin")
+        // No PATH at all: ssh would use its own default, so start from the system one.
+        #expect(ProxyPath.adding(to: [:]) { $0 == "/opt/homebrew/bin" }.env["PATH"]
+            == "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin")
+    }
+
     @Test func noToolOrGarbageMeansUnknownNotCrash() {
         #expect(RemoteScanner.parse("#fwd:none\n") == nil)
         // rc chatter with no trailing newline sits in front of the marker.
