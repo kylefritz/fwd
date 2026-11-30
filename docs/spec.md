@@ -553,11 +553,15 @@ else. The log stays on the machine unless the user puts it in an issue
   `fwd.app`, `make install` copies it to `/Applications`.
 - Homebrew is the recommended install: `brew install kylefritz/tap/fwd`, from
   the project's own tap repository (`kylefritz/homebrew-tap`). It is a formula
-  that builds from the tagged source on the user's machine, not a cask that
-  downloads the prebuilt app. A locally built app is never quarantined, so
-  this route has no Gatekeeper step. The formula installs `fwd.app` under the
-  Homebrew prefix and links the `fwd` terminal command onto `PATH`. The
-  release workflow updates the formula's URL and checksum on each tag.
+  that downloads the release's `fwd.zip` and installs the app as built. It
+  used to build from the tagged source on the user's machine, which failed
+  wherever the Command Line Tools were broken (kylefritz/homebrew-tap#1). It
+  stays a formula, not a cask: a formula's download isn't quarantined, so
+  this route has no Gatekeeper step even for an ad-hoc signed build, and the
+  app stays under the Homebrew prefix, where the updater knows to leave it
+  to `brew upgrade`. The formula installs `fwd.app` there and links the `fwd`
+  terminal command onto `PATH`. The release workflow updates the formula's
+  URL, version and checksum on each tag.
 - Releases and betas are signed with a Developer ID certificate and notarized
   by Apple when the repository holds the secrets for it, so a downloaded copy
   opens with no Gatekeeper step. `scripts/ci-signing.sh` loads the certificate
@@ -604,7 +608,7 @@ else. The log stays on the machine unless the user puts it in an issue
 - Failed checks (offline, rate limited) are logged and retried at the next
   interval, with no UI.
 - `bundle.sh` stamps `FwdCommit` (the short commit, `-dirty` with uncommitted
-  changes; empty without git, as in Homebrew's tarball build) into
+  changes; empty without git, as in a build from a source tarball) into
   Info.plist. The footer shows `dev · <commit>` for a dev build, and bug
   reports give the version with the commit. `fwd --version` prints only the
   version, which the release checks compare with the tag.
@@ -816,8 +820,8 @@ the output parses. This covers Linux remotes without building the app there.
 - The look of the panel and window. View logic lives in `FwdCore` view models
   and is unit tested; the pixels are checked by eye.
 - Real lid-close and Wi-Fi changes on a laptop, checked by hand.
-- The Homebrew formula, checked with `brew install --build-from-source` and
-  `brew test` before the tap is updated; the formula's `test` block runs
+- The Homebrew formula, checked with `brew install`, `brew test` and
+  `codesign --verify` on the installed app from a scratch tap; the formula's `test` block runs
   `fwd --version`.
 
 ## Risks to resolve first

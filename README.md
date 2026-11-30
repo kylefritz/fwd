@@ -61,7 +61,8 @@ fwd does the bookkeeping:
 brew install kylefritz/tap/fwd
 ```
 
-Homebrew builds fwd on your machine, so Gatekeeper has nothing to block.
+Homebrew installs the app from the release, already built, so there's
+nothing to compile and no Gatekeeper step.
 Update with `brew upgrade fwd`; the app tells you when there's a new version.
 
 **Download**
