@@ -371,7 +371,6 @@ public final class SSHConnection: Connection, @unchecked Sendable {
         var standIn: OpenStandIn?
         // The proxy is looked up on ssh's PATH, which for an app is the bare
         // system one; add the folders Homebrew installs into (#34).
-        var environment = environment
         if proxied {
             let (with, added) = ProxyPath.adding(to: environment)
             if added.isEmpty {
