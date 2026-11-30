@@ -77,23 +77,21 @@ The app can draw itself with no one at the screen. After `swift build`:
 Run snapshots with `FWD_HOME` pointed at a scratch folder and
 `FWD_STATS_SERVER=` (empty), so they don't touch your own fwd or send pings.
 
-### Hosting the images: hidden-ref image hosting
+### Attaching the images
 
-This needs no image bucket and adds nothing to the repo's history.
+Upload them with GitHub's own attachments (gh 2.102 or later):
 
-1. Use GitHub's Git Data API to make a blob for each image.
-2. Make a tree holding those blobs.
-3. Make an orphan commit (no parents) from that tree, so it holds just the images.
-4. Point a ref under `refs/uploads/` at the commit, for example
-   `refs/uploads/pr-42-<timestamp>`.
-
-Clones don't fetch that namespace, so the images never reach anyone's
-checkout. Link each image by the commit's SHA:
-
-```
-https://github.com/<owner>/<repo>/blob/<sha>/<file>.png?raw=true
+```sh
+gh pr edit 42 --attach './panel-error.png#The panel with a host that needs attention'
 ```
 
-Because the link names a commit, an image already in a description never
-breaks. Anyone who can see the pull request can see the images. Name image
-files for what they show, since the name becomes the alt text.
+`--attach` uploads each file to `github.com/user-attachments/assets/<id>`
+and appends it to the description; the text after `#` is the alt text, and
+without it the file name is used, so name files for what they show. Put the
+images under the `## Screenshots` heading. `pr-screenshots <files…>` does
+both for the current branch's pull request. `gh pr comment` and the
+`gh issue` commands take `--attach` too.
+
+Older pull requests hold their images in commits under `refs/uploads/`
+(clones don't fetch that namespace). Never delete those refs: the old
+descriptions still load their images from them.
