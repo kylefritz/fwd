@@ -166,6 +166,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let flag = CommandLine.arguments.firstIndex(of: "--snapshot-herdr"), flag + 1 < CommandLine.arguments.count {
             snapshotPanel(to: URL(fileURLWithPath: CommandLine.arguments[flag + 1]), AnyView(HerdrSnapshot()))
         }
+        if let flag = CommandLine.arguments.firstIndex(of: "--snapshot-guard"), flag + 1 < CommandLine.arguments.count {
+            snapshotPanel(to: URL(fileURLWithPath: CommandLine.arguments[flag + 1]), AnyView(GuardSnapshot(model: model, app: self)))
+        }
         if let flag = CommandLine.arguments.firstIndex(of: "--snapshot-names"), flag + 1 < CommandLine.arguments.count {
             snapshotPanel(to: URL(fileURLWithPath: CommandLine.arguments[flag + 1]), AnyView(NamesSnapshot()))
         }
@@ -511,14 +514,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Runs `ssh <host>` in the user's terminal so they can answer whatever
     /// ssh is asking for. A `.command` file opens in the default terminal app
     /// without needing automation permission.
-    func openInTerminal(host: String) {
+    /// A guarded host's terminal gets `FWD_UNGUARDED=1` (#36): someone
+    /// clicked for it, so its sign-in page may open.
+    func openInTerminal(host: String, guarded: Bool = false) {
         // An ssh:// link runs plain `ssh <host>` in the terminal app, with no
         // script in between. It can't carry -F, or -- before a host that looks
         // like an option, so those still go through the script.
         var link = URLComponents()
         link.scheme = "ssh"
         link.host = host
-        if paths.sshConfigOverride == nil, !host.hasPrefix("-"), let url = link.url, url.host == host {
+        if !guarded, paths.sshConfigOverride == nil, !host.hasPrefix("-"), let url = link.url, url.host == host {
             if let iTerm {
                 NSWorkspace.shared.open([url], withApplicationAt: iTerm, configuration: NSWorkspace.OpenConfiguration())
             } else {
@@ -529,7 +534,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         // The host name only ever appears single-quoted, so nothing in it
         // can be read by the shell as code.
-        var command = "printf 'fwd: connecting to %s\\n' \(shellQuote(host)); exec ssh"
+        var command = "printf 'fwd: connecting to %s\\n' \(shellQuote(host)); exec "
+            + (guarded ? "env \(SSHGuard.exemption)=1 " : "") + "ssh"
         if let config = paths.sshConfigOverride { command += " -F \(shellQuote(config.path))" }
         command += " -- \(shellQuote(host))"
         if runInTerminal(name: "ssh-\(Paths.shortHash(host))", command: command) {

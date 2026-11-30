@@ -28,6 +28,10 @@ public struct Paths: Sendable {
     public var portsFile: URL { configDir.appendingPathComponent("ports.yaml") }
     public var stateFile: URL { configDir.appendingPathComponent("state.yaml") }
     public var preferencesFile: URL { configDir.appendingPathComponent("config.yaml") }
+    /// The ssh config fwd writes for guarded hosts; the user's config includes it.
+    public var guardFile: URL { configDir.appendingPathComponent("ssh-guard.conf") }
+    /// One folder per guarded host, holding its stand-in for `open`.
+    public var guardDir: URL { configDir.appendingPathComponent("guard") }
     /// Where the running app answers the `fwd` command line.
     public var controlSocket: URL { socketDir.appendingPathComponent("control.sock") }
 

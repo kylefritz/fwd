@@ -14,7 +14,7 @@ public enum ControlFormat {
         if let hosts = reply.hosts {
             if hosts.isEmpty { return "No hosts with ports. Forward one with: fwd <host> <port>" }
             return hosts.map { host in
-                (["\(host.host)  \(host.status.isEmpty ? host.state : host.status)"]
+                (["\(host.host)  \(host.status.isEmpty ? host.state : host.status)\(host.guarded == true ? "  (guarded)" : "")"]
                     + table(host.ports.map(row)).map { "  " + $0 }).joined(separator: "\n")
             }.joined(separator: "\n")
         }

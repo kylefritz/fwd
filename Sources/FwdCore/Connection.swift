@@ -325,6 +325,11 @@ public final class SSHConnection: Connection, @unchecked Sendable {
         // A sign-in proxy (cloudflared) opens the browser by running `open`.
         // When nobody asked for this connection, give it a stand-in that
         // only notes it was asked, so no page appears by itself.
+        // fwd's own ssh skips a guard on the host (#36): a clicked connection
+        // may open the sign-in page, and a quiet one brings its own stand-in.
+        var environment = environment
+        environment[SSHGuard.exemption] = "1"
+        process.environment = environment
         var standIn: OpenStandIn?
         if quietSignIn, let proxyCommand {
             do {
@@ -467,7 +472,10 @@ public final class SSHConnection: Connection, @unchecked Sendable {
     /// where sign-in proxies like cloudflared live, or nil when it has none.
     /// Logs only that there is one, never the command itself, which may hold a token.
     private func proxyCommand() async -> String? {
-        let result = await Shell.run(Self.sshPath, base + ["-G", "--", host], timeout: 5)
+        // With the guard skipped, so this is the host's own command (#36).
+        var environment = environment
+        environment[SSHGuard.exemption] = "1"
+        let result = await Shell.run(Self.sshPath, base + ["-G", "--", host], timeout: 5, environment: environment)
         guard result.ok else {
             let why = result.status == -1 ? "timed out" : Self.lastLine(result.stderr.isEmpty ? "exit \(result.status)" : result.stderr)
             log.write("couldn't read the ssh config (\(why)); connecting without waiting for a sign-in", host: host)

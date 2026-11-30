@@ -173,6 +173,7 @@ fwd 3000 5173 web --keep  # several ports, with a name, kept connected
 fwd wait 3000             # block until a server answers on devbox:3000
 fwd status                # hosts and ports with their live state
 fwd off 3000              # turn it off; fwd remove 3000 forgets it
+fwd guard devbox          # other programs' ssh can't open devbox's sign-in page
 fwd open                  # open the window
 ```
 
@@ -254,7 +255,38 @@ kept as they were, and **Turn On** brings it back.
 - If another program keeps starting `ssh <host>` through a sign-in proxy
   (three or more tries in ten minutes that don't last), the card says so and
   names what started them. Each of those can open a sign-in tab; they aren't
-  fwd's, and they stop once you've signed in.
+  fwd's, and they stop once you've signed in. **Guard** on that card stops
+  the tabs (see below).
+
+### Guarding a host's sign-in page
+
+A program that checks a host in the background (a terminal multiplexer with
+a saved machine, an editor's remote extension) runs `ssh <host>` again and
+again. If the host signs in through a browser and the sign-in has run out,
+every one of those opens a tab. Leave the laptop for a weekend and there are
+hundreds.
+
+Guard the host and only fwd's **Sign In** button opens its sign-in page:
+click **Guard** when the card warns you, choose **Guard Its Sign-in Page** in
+the host's ••• menu, or run `fwd guard devbox`. A guarded host shows a small
+shield on its card, and the log counts the pages it kept from opening.
+
+What it changes:
+
+- One `Include` line at the top of your `~/.ssh/config`, naming
+  `~/.config/fwd/ssh-guard.conf`. Your own `Host` blocks aren't edited.
+- That file gets a block for the host that runs its own `ProxyCommand` with a
+  do-nothing `open` first on `PATH`. The proxy still connects when the
+  sign-in is good; it just can't open the browser.
+- An ssh run with `FWD_UNGUARDED=1` skips the block, so
+  `FWD_UNGUARDED=1 ssh devbox` in a terminal opens the page as before.
+  fwd's own connections and **Open in Terminal** do this for you.
+
+`fwd guard devbox --off` or **Stop Guarding Its Sign-in Page** takes the
+block out, and the `Include` line with it once no host is guarded. If the
+host's `ProxyCommand` changes, fwd rewrites the block to match. fwd can't
+guard a `ProxyCommand` that is a pipeline or starts with a shell word like
+`exec`; it says so and leaves the config alone.
 
 ## Configuration
 
@@ -265,6 +297,7 @@ Everything lives in plain files, so it's easy to keep in your dotfiles.
 | `~/.config/fwd/ports.yaml` | Your entries. Edit by hand if you like; changes apply within a second. |
 | `~/.config/fwd/config.yaml` | Preferences: `check_for_updates: false` turns off update checks, `send_usage_stats: false` keeps them but stops the install count, `update_channel: beta` follows every build of `main`, `herdr: false` makes the VS Code button open VS Code at once instead of listing herdr's agents and folders. |
 | `~/.config/fwd/state.yaml` | Laptop ports fwd chose when yours were taken, and the hosts you turned off. Safe to delete: turned-off hosts come back on. |
+| `~/.config/fwd/ssh-guard.conf` | Written by fwd for [guarded hosts](#guarding-a-hosts-sign-in-page); your ssh config includes it. Turn guards off in fwd instead of editing it. |
 | `~/Library/Logs/fwd/fwd.log` | The log. **Show Log** in the ••• menu opens it; hold ⌥ for **Copy Log Location**. |
 
 ```yaml

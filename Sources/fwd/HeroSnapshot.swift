@@ -99,3 +99,27 @@ struct HerdrSnapshot: View {
             .fixedSize()
     }
 }
+
+/// `--snapshot-guard`: a host card while something else keeps starting ssh
+/// to it, before the guard is on and after (#36).
+struct GuardSnapshot: View {
+    let model: AppModel
+    let app: AppDelegate
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            card(guarded: false)
+            card(guarded: true)
+        }
+        .padding(12)
+        .frame(width: 440)
+    }
+
+    private func card(guarded: Bool) -> some View {
+        HostCardView(card: HostCard(
+            name: "devbox", state: .needsAttention(ConnectionError.signInNeeded),
+            statusLine: ConnectionError.signInNeeded, pills: [], configPills: [], lastError: nil, inConfig: true,
+            outsideTries: OutsideTries(count: 14, startedBy: "herdr-core ← launchd"),
+            guarded: guarded, guardKept: guarded ? 14 : 0), model: model, app: app, report: { _ in })
+    }
+}

@@ -154,20 +154,25 @@ public struct HostInfo: Codable, Equatable, Sendable {
     public let status: String
     public let inSSHConfig: Bool
     public let ports: [PortInfo]
+    /// Other programs' ssh can't open this host's sign-in page (#36). Nil
+    /// from an app too old to say.
+    public var guarded: Bool? = nil
 
-    public init(host: String, state: String, status: String, inSSHConfig: Bool, ports: [PortInfo]) {
+    public init(host: String, state: String, status: String, inSSHConfig: Bool, ports: [PortInfo], guarded: Bool? = nil) {
         self.host = host
         self.state = state
         self.status = status
         self.inSSHConfig = inSSHConfig
         self.ports = ports
+        self.guarded = guarded
     }
 
     /// `only` limits the ports to those entries (by canonical text).
     public init(card: HostCard, only: Set<String>? = nil) {
         self.init(host: card.name, state: Self.stateName(card.state), status: card.statusLine,
                   inSSHConfig: card.inConfig,
-                  ports: card.pills.filter { only?.contains($0.text) ?? true }.map(PortInfo.init(pill:)))
+                  ports: card.pills.filter { only?.contains($0.text) ?? true }.map(PortInfo.init(pill:)),
+                  guarded: card.guarded)
     }
 
     static func stateName(_ state: HostState) -> String {
