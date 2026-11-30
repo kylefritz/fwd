@@ -319,6 +319,16 @@ import Testing
         let noProxy = await handler.handle(ControlRequest(cmd: "guard", args: [SSHTestServer.goodHost]))
         #expect(!noProxy.ok)
         #expect(noProxy.error?.contains("has no ProxyCommand") == true)
+        // The refusal is in the log whichever way it was asked for, the panel included.
+        do {
+            try await model.setGuard(host: SSHTestServer.goodHost, on: true)
+            Issue.record("guarded a host with no ProxyCommand")
+        } catch {}
+        model.log.flush()
+        let written = try String(contentsOf: server.paths.logFile, encoding: .utf8)
+        #expect(written.components(separatedBy: "guard: couldn't turn it on: \(SSHTestServer.goodHost) has no ProxyCommand").count == 3)
+        // The exemption is never set for fwd as a whole: an editor it starts would inherit it.
+        #expect(getenv(SSHGuard.exemption) == nil)
         #expect((await handler.handle(ControlRequest(cmd: "guard"))).exitCode == .usage)
         #expect((await handler.handle(ControlRequest(cmd: "guard", args: ["nope"]))).exitCode == .usage)
 

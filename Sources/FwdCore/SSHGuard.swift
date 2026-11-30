@@ -13,17 +13,13 @@ import Foundation
 /// The user's own `Host` blocks aren't edited. fwd adds one `Include` line at
 /// the top of the config, naming a file it owns; ssh keeps the first value it
 /// reads for an option, so a block there wins over the host's own. Each block
-/// is skipped when `FWD_UNGUARDED` is set, which fwd sets for itself: its
-/// Sign In button still opens the page, and it can still read the host's real
-/// ProxyCommand.
+/// is skipped when `FWD_UNGUARDED` is set. fwd sets that only on the ssh that
+/// connects a host and the ones that read its real ProxyCommand, so its Sign
+/// In button still opens the page. It is never set for fwd as a whole: a
+/// program fwd starts (an editor, say) would inherit it and get past the guard.
 public enum SSHGuard {
     /// Set in the environment of an ssh that may open the sign-in page.
     public static let exemption = "FWD_UNGUARDED"
-
-    /// Every ssh this process starts from here on skips the guard.
-    public static func exemptThisProcess() {
-        setenv(exemption, "1", 1)
-    }
 
     /// What another program's ssh sees: fwd's own environment without the exemption.
     static func outsideEnvironment(_ env: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {

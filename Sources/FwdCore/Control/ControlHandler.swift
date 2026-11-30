@@ -258,7 +258,6 @@ public final class ControlHandler {
         do {
             try await model.setGuard(host: host, on: !request.off)
         } catch let error as SSHGuard.Failure {
-            model.log.write("cli: guard failed: \(error)", host: host)
             throw ControlError.failed("\(error)")
         }
         let message = request.off

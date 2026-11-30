@@ -231,9 +231,6 @@ public final class AppModel: ObservableObject {
         self.timing = timing
         let log = log ?? Log(file: paths.logFile)
         self.log = log
-        // fwd's own ssh reads the hosts' real ProxyCommands and may open a
-        // sign-in page when someone clicks, so the guard doesn't apply to it.
-        SSHGuard.exemptThisProcess()
         self.store = Store(paths: paths)
         self.allocator = PortAllocator(sticky: Store(paths: paths).loadSticky(), isFree: isPortFree)
         self.cleansLeftovers = (makeConnection == nil)
@@ -368,13 +365,20 @@ public final class AppModel: ObservableObject {
     /// it has none yet.
     public func setGuard(host: String, on: Bool) async throws {
         guard on != guardedHosts.contains(host) else { return }
-        if on {
-            try await SSHGuard.turnOn(host: host, paths: paths, log: log,
-                                      shell: ProcessInfo.processInfo.environment["SHELL"])
-            guardedHosts.insert(host)
-        } else {
-            try SSHGuard.turnOff(host: host, paths: paths, log: log)
-            guardedHosts.remove(host)
+        do {
+            if on {
+                try await SSHGuard.turnOn(host: host, paths: paths, log: log,
+                                          shell: ProcessInfo.processInfo.environment["SHELL"])
+                guardedHosts.insert(host)
+            } else {
+                try SSHGuard.turnOff(host: host, paths: paths, log: log)
+                guardedHosts.remove(host)
+            }
+        } catch {
+            // The panel and the command line both come through here, so
+            // the log has the reason whichever was used.
+            log.write("guard: couldn't turn it \(on ? "on" : "off"): \(error)", host: host)
+            throw error
         }
         guardKept[host] = nil
         // fwd wrote the ssh config itself; don't read that as a hand edit.
