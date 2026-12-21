@@ -2,7 +2,8 @@ import Foundation
 
 /// Opens the new copy of the app once this one has quit. A small shell script
 /// does it, since the app itself is gone by then; it tries more than once and
-/// writes what happened to fwd's log.
+/// writes what happened to fwd's log. Quitting closes each ssh connection in
+/// turn, up to 2 s apiece, so it waits minutes for that, not seconds.
 public enum Relaunch {
     static let script = """
     pid=$1 bundle=$2 log=$3 pattern=$4 opener=$5 pause=$6
@@ -10,7 +11,7 @@ public enum Relaunch {
     n=0
     while kill -0 "$pid" 2>/dev/null; do
       n=$((n + 1))
-      if [ "$n" -ge 150 ]; then say "the old fwd was still running after 30s, so the new one wasn't opened"; exit 1; fi
+      if [ "$n" -ge 1500 ]; then say "the old fwd was still running after 5 minutes, so the new one wasn't opened"; exit 1; fi
       sleep 0.2
     done
     for try in 1 2 3 4 5; do
