@@ -185,7 +185,7 @@ final class TestHTTPServer: @unchecked Sendable {
         channel = .beta
         await u.check()
         #expect(u.state == .ready(version: "0.1.1-beta.58", notes: URL(string: "https://example.com/v0.1.1-beta.58")))
-        _ = try u.install()
+        _ = try await u.install()
         #expect(Updater.bundleVersion(installed) == "0.1.1-beta.58")
     }
 
@@ -354,7 +354,7 @@ final class TestHTTPServer: @unchecked Sendable {
         server.route("/fwd.zip", status: 500, body: Data())
         await u.check()
         #expect(u.state == .ready(version: "1.1.0", notes: URL(string: "https://example.com/notes")))
-        _ = try u.install()
+        _ = try await u.install()
         #expect(Updater.bundleVersion(installed) == "1.1.0")
     }
 
@@ -377,7 +377,7 @@ final class TestHTTPServer: @unchecked Sendable {
         #expect(u.state == .ready(version: "1.1.0", notes: URL(string: "https://example.com/notes")))
         #expect(server.hits.filter { $0 == "/fwd.zip" }.count == 1)
 
-        let launch = try u.install()
+        let launch = try await u.install()
         #expect(launch == installed)
         #expect(Updater.bundleVersion(installed) == "1.1.0")
         #expect(try String(contentsOf: installed.appendingPathComponent("Contents/marker"), encoding: .utf8) == "new")
@@ -409,7 +409,7 @@ final class TestHTTPServer: @unchecked Sendable {
                 Issue.record("\(what): expected manual, got \(u.state)")
                 return
             }
-            #expect(throws: Updater.UpdateError.self) { try u.install() }
+            await #expect(throws: Updater.UpdateError.self) { try await u.install() }
         }
 
         let wrongApp = try makeBundle(in: work.appendingPathComponent("a"), version: "1.1.0", identifier: "com.evil.app")
@@ -477,7 +477,7 @@ final class TestHTTPServer: @unchecked Sendable {
         await u.check()
         #expect(u.state == .upToDate)
         #expect(!server.hits.contains("/fwd.zip"))
-        #expect(throws: Updater.UpdateError.self) { try u.install() }
+        await #expect(throws: Updater.UpdateError.self) { try await u.install() }
     }
 
     @Test func dismissingTheBannerHidesOnlyThatVersion() async throws {
@@ -519,9 +519,45 @@ final class TestHTTPServer: @unchecked Sendable {
             withDestinationURL: upgraded.deletingLastPathComponent())
         await u.check()
         #expect(u.state == .ready(version: "1.1.0", notes: URL(string: "https://example.com/notes")))
-        let launch = try u.install()
+        let launch = try await u.install()
         #expect(launch.path.hasSuffix("opt/fwd/fwd.app"))
         #expect(try String(contentsOf: running.appendingPathComponent("Contents/marker"), encoding: .utf8) == "old")
+    }
+
+    @Test func anUpdateDamagedWhileItWaitedIsFetchedAgain() async throws {
+        let server = try TestHTTPServer()
+        defer { server.stop() }
+        let installed = try makeBundle(in: work.appendingPathComponent("Applications"), version: "1.0.0")
+        let next = try makeBundle(in: work.appendingPathComponent("build"), version: "1.1.0")
+        server.route("/latest", body: releaseJSON(tag: "v1.1.0", server: server))
+        server.route("/fwd.zip", body: try await zip(next))
+        let updates = work.appendingPathComponent("updates")
+        let leftover = updates.appendingPathComponent("fwd-update-old")
+        try FileManager.default.createDirectory(at: leftover, withIntermediateDirectories: true)
+        var intact = true
+        let u = Updater(releasesURL: server.url("/latest"), bundleURL: installed, currentVersion: "1.0.0",
+                        log: Log(file: work.appendingPathComponent("log")), kind: .release,
+                        verifySignature: { _ in intact }, trustedDownloads: server.url("/").absoluteString,
+                        updatesDir: updates)
+        await u.check()
+        #expect(!FileManager.default.fileExists(atPath: leftover.path), "an earlier run's download is cleared")
+
+        intact = false
+        await #expect(throws: Updater.UpdateError.damaged) { try await u.install() }
+        #expect(Updater.bundleVersion(installed) == "1.0.0", "the working copy stays")
+        #expect(u.state == .idle)
+
+        intact = true
+        await u.check()
+        // What emptying the folder does.
+        for folder in try FileManager.default.contentsOfDirectory(at: updates, includingPropertiesForKeys: nil) {
+            try FileManager.default.removeItem(at: folder)
+        }
+        await u.check()
+        #expect(u.state == .ready(version: "1.1.0", notes: URL(string: "https://example.com/notes")))
+        _ = try await u.install()
+        #expect(Updater.bundleVersion(installed) == "1.1.0")
+        #expect(server.hits.filter { $0 == "/fwd.zip" }.count == 3)
     }
 
     @Test func failedSwapPutsTheOldBundleBack() throws {
@@ -572,7 +608,7 @@ final class TestHTTPServer: @unchecked Sendable {
         server.route("/fwd.zip", body: try await zip(preview))
         let u = updater(server, installed: installed, version: "0.2.1-beta.15")
         #expect(try await u.switchTo(.pullRequest(42)) == "0.2.1-beta.15")
-        #expect(try u.install() == installed)
+        #expect(try await u.install() == installed)
         #expect(try String(contentsOf: installed.appendingPathComponent("Contents/marker"), encoding: .utf8) == "pr")
     }
 
@@ -585,7 +621,7 @@ final class TestHTTPServer: @unchecked Sendable {
         server.route("/fwd.zip", body: try await zip(release))
         let u = updater(server, installed: installed, version: "0.2.1-beta.15")
         #expect(try await u.switchTo(.stable) == "0.2.0")
-        _ = try u.install()
+        _ = try await u.install()
         #expect(Updater.bundleVersion(installed) == "0.2.0")
     }
 
@@ -619,7 +655,7 @@ final class TestHTTPServer: @unchecked Sendable {
         let u = updater(server, installed: installed, version: "0.2.0")
         _ = try await u.switchTo(.pullRequest(42))
         _ = try await u.switchTo(.pullRequest(42))
-        _ = try u.install()
+        _ = try await u.install()
         #expect(try String(contentsOf: installed.appendingPathComponent("Contents/marker"), encoding: .utf8) == "pr")
     }
 
@@ -636,7 +672,7 @@ final class TestHTTPServer: @unchecked Sendable {
         _ = try await u.switchTo(.pullRequest(42))
         await u.check()
         #expect(u.state == .ready(version: "0.2.1-beta.15", notes: URL(string: "https://example.com/notes")))
-        _ = try u.install()
+        _ = try await u.install()
         #expect(try String(contentsOf: installed.appendingPathComponent("Contents/marker"), encoding: .utf8) == "pr")
     }
 
@@ -658,7 +694,7 @@ final class TestHTTPServer: @unchecked Sendable {
         server.route("/fwd.zip", body: try await zip(preview))
         let u = updater(server, installed: installed, version: "0.2.0")
         await #expect(throws: SwitchError.timedOut(0)) { try await u.switchTo(.pullRequest(42), timeout: 0) }
-        #expect(throws: Updater.UpdateError.self) { try u.install() }
+        await #expect(throws: Updater.UpdateError.self) { try await u.install() }
         #expect(try String(contentsOf: installed.appendingPathComponent("Contents/marker"), encoding: .utf8) == "old")
     }
 }

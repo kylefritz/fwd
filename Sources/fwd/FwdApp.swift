@@ -74,7 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     lazy var updater = Updater(
         releasesURL: paths.releasesURL, releasesListURL: paths.releasesListURL, bundleURL: Bundle.main.bundleURL,
         currentVersion: AppDelegate.version, log: model.log,
-        statsServer: paths.statsServer, installID: model.store.installID(),
+        statsServer: paths.statsServer, installID: model.store.installID(), updatesDir: paths.updatesDir,
         sendStats: { [store = model.store] in store.loadPreferences().sendUsageStats },
         channel: { [store = model.store] in store.loadPreferences().updateChannel })
 
@@ -86,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var updateTimer: Timer?
     private var controlServer: ControlServer?
     private var isDuplicate = false
+    private var restarting = false
 
     static var version: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "dev"
@@ -121,10 +122,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Two copies would close each other's connections. If one is already
         // running, hand over to it and leave.
         let others = NSRunningApplication.runningApplications(withBundleIdentifier: Paths.bundleIdentifier)
-            .filter { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
+            .filter { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier && Relaunch.isAlive($0.processIdentifier) }
         if Bundle.main.bundleIdentifier == Paths.bundleIdentifier, let running = others.first,
            !CommandLine.arguments.contains("--snapshot") {
             isDuplicate = true
+            let log = Log(file: paths.logFile)
+            log.write("fwd \(AppDelegate.version) opened while another copy is running (pid \(running.processIdentifier)); leaving it to that one")
+            log.flush()
             running.activate()
             NSApp.terminate(nil)
             return
@@ -578,17 +582,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let version = try await updater.switchTo(target, timeout: timeout)
         Task {
             try? await Task.sleep(nanoseconds: 500_000_000)
-            restartToUpdate()
+            await restartToUpdate()
         }
         return version
     }
 
     /// Switches to the prepared update: launch the new copy once this one
     /// has gone, then quit.
-    func restartToUpdate() {
+    func restartToUpdate() async {
+        guard !restarting else { return }
+        restarting = true
+        defer { restarting = false }
         do {
-            let bundle = try updater.install()
-            relaunch(bundle)
+            let bundle: URL
+            do {
+                bundle = try await updater.install()
+            } catch Updater.UpdateError.damaged {
+                await updater.check()
+                bundle = try await updater.install()
+            }
+            try relaunch(bundle)
         } catch {
             model.log.write("update install failed: \(error.localizedDescription)")
             if let url = URL(string: "https://github.com/\(Paths.repository)/releases/latest") {
@@ -597,12 +610,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func relaunch(_ bundle: URL) {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/bin/sh")
-        // Waits for this process to exit before opening the new copy.
-        task.arguments = ["-c", "while kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$0\"", bundle.path]
-        try? task.run()
+    private func relaunch(_ bundle: URL) throws {
+        try Relaunch.process(bundle: bundle, log: paths.logFile).run()
+        model.log.write("restarting into \(bundle.path)")
         NSApp.terminate(nil)
     }
 }

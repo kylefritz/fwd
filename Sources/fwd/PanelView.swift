@@ -211,7 +211,7 @@ struct UpdateBanner: View {
             row("fwd \(version) is ready") {
                 if let notes { Button("What's new") { app.open(notes) }.buttonStyle(.link) }
                 Button(updater.kind == .homebrew ? "Restart to finish updating" : "Restart to update") {
-                    app.restartToUpdate()
+                    Task { await app.restartToUpdate() }
                 }
                 .buttonStyle(.borderedProminent).controlSize(.small)
             }
