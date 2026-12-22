@@ -132,6 +132,27 @@ func tempPaths() -> Paths {
         #expect(store.loadPreferences().checkForUpdates)
     }
 
+    @Test(arguments: [
+        "check_for_updates: flase\nsend_usage_stats: false\n",
+        "send_usage_stats: flase\n",
+        "send_usage_stats:\n",
+        "send_usage_stats: null\n",
+        "send_usage_stats: false\nupdate_channel: [\n",
+    ])
+    func aTypoNeverTurnsTheUsagePingBackOn(_ yaml: String) throws {
+        let store = Store(paths: tempPaths())
+        try FileManager.default.createDirectory(at: store.paths.configDir, withIntermediateDirectories: true)
+        try yaml.write(to: store.paths.preferencesFile, atomically: true, encoding: .utf8)
+        #expect(!store.loadPreferences().sendUsageStats)
+    }
+
+    @Test func anUnreadablePortsFileThrowsRatherThanLoadEmpty() throws {
+        let store = Store(paths: tempPaths())
+        try FileManager.default.createDirectory(at: store.paths.configDir, withIntermediateDirectories: true)
+        try Data([0xFF, 0xFE, 0x00]).write(to: store.paths.portsFile)
+        #expect(throws: (any Error).self) { try store.loadPorts() }
+    }
+
     @Test func logAppendsAndRotates() throws {
         let paths = tempPaths()
         let log = Log(file: paths.logFile, maxBytes: 200)

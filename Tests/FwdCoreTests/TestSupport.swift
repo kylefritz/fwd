@@ -193,7 +193,13 @@ final class FakeConnection: Connection, @unchecked Sendable {
         try onAddForward?(self, local, remote)
         forwards.append(Forward(remote: remote, local: local, entry: ""))
     }
+    /// The next this many cancels fail, as when ssh doesn't answer.
+    var cancelFailures = 0
     func cancelForward(local: Int, remote: Int) async throws {
+        if cancelFailures > 0 {
+            cancelFailures -= 1
+            throw ConnectionError.failed("mux didn't answer")
+        }
         forwards.removeAll { $0.remote == remote && $0.local == local }
     }
     func run(_ command: String) async throws -> String {

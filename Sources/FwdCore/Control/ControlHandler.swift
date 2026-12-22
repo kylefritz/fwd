@@ -268,7 +268,7 @@ public final class ControlHandler {
 
     private func screen(_ request: ControlRequest) async throws -> ControlReply {
         let target = try target(request, needsPorts: false)
-        let url = try await model.screenSharingURL(host: target.host)
+        let url = try await model.screenSharingURL(host: target.host, timeout: request.timeout ?? 30)
         open(url)
         return .success(host: info(target.host), url: url.absoluteString)
     }

@@ -270,6 +270,25 @@ import Testing
         #expect(await outside.ssh(host, server: server).ok)
     }
 
+    @Test func aSaveWhileFwdIsAskingSshIsKept() async throws {
+        let server = try SSHTestServer()
+        defer { server.cleanup() }
+        let log = Log(file: server.paths.logFile)
+        try await SSHGuard.turnOn(host: SSHTestServer.proxiedHost, paths: server.paths, log: log, shell: "/bin/zsh")
+        // No proxy any more, and a Match that keeps `ssh -G` busy for a second.
+        let text = try String(contentsOf: server.paths.sshConfig, encoding: .utf8)
+            .replacingOccurrences(of: "ProxyCommand nc %h %p", with: "") + "\nMatch exec \"sleep 1\"\n"
+        try text.write(to: server.paths.sshConfig, atomically: true, encoding: .utf8)
+        let paths = server.paths
+        async let guarded = SSHGuard.refresh(paths: paths, log: log, shell: "/bin/zsh")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try (text + "# saved meanwhile\n").write(to: paths.sshConfig, atomically: true, encoding: .utf8)
+        #expect(await guarded.isEmpty)
+        let after = try String(contentsOf: paths.sshConfig, encoding: .utf8)
+        #expect(after.contains("# saved meanwhile"))
+        #expect(!SSHGuard.hasInclude(after, paths: paths))
+    }
+
     @Test func anIncludeTakenOutByHandMeansNoHostIsGuarded() async throws {
         let server = try SSHTestServer()
         defer { server.cleanup() }

@@ -95,6 +95,7 @@ public enum IssueReport {
         replace(#"(https?://[^\s?]+)\?\S*"#, "$1?[redacted]")
         replace(#"\b(token|secret|password|passwd|apikey|api_key|key|auth|code)=[^\s&]+"#, "$1=[redacted]", .caseInsensitive)
         replace(#"\b(Bearer|Basic)\s+\S+"#, "$1 [redacted]", .caseInsensitive)
+        out = hidingIPv6(out)
         replace(#"\b\d{1,3}(\.\d{1,3}){3}\b"#, "[ip]")
         if !home.isEmpty { out = out.replacingOccurrences(of: home, with: "~") }
 
@@ -107,9 +108,28 @@ public enum IssueReport {
             let n = (order.firstIndex(of: alias) ?? 0) + 1
             replace(#"(?<![\w.-])"# + NSRegularExpression.escapedPattern(for: alias) + #"(?![\w-])"#, "host\(n)")
         }
-        replace(#"\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}\b"#, "[hostname]", .caseInsensitive)
+        // fwd's own file names look like domains too.
+        replace(#"\b(?!(?:fwd\.app|fwd\.log|(?:ports|config|state)\.yaml)(?![\w-]|\.\w))(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}\b"#, "[hostname]", .caseInsensitive)
         if !user.isEmpty {
             replace(#"(?<![\w.-])"# + NSRegularExpression.escapedPattern(for: user) + #"(?![\w-])"#, "user")
+        }
+        return out
+    }
+
+    /// IPv6 addresses, with any `%en0` after them. A pattern alone would take
+    /// times like 10:42:30 for addresses, so `inet_pton` has the last word.
+    static func hidingIPv6(_ text: String) -> String {
+        let pattern = #"(?<![\w:])(?=[0-9a-f:]*:[0-9a-f:]*:)[0-9a-f:]+(?:\.\d{1,3}){0,3}(?:%[\w.]+)?"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return text }
+        var out = text
+        for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+            guard let range = Range(match.range, in: text) else { continue }
+            let found = text[range].prefix { $0 != "%" }
+            // Network.framework writes the port after a dot: fe80::1.51234.
+            let bare = found.prefix { $0 != "." }
+            var address = in6_addr()
+            guard [found, bare].contains(where: { inet_pton(AF_INET6, String($0), &address) == 1 }) else { continue }
+            out.replaceSubrange(Range(match.range, in: out)!, with: "[ip]")
         }
         return out
     }

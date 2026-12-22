@@ -56,7 +56,10 @@ import Testing
         if case .usage(let m, _) = CLIArguments.parse(["3000", "--frobnicate"]) { #expect(m.contains("--frobnicate")) }
         else { Issue.record("unknown flag should be usage") }
         if case .usage = CLIArguments.parse(["3000", "--timeout"]) {} else { Issue.record("missing value") }
-        if case .usage = CLIArguments.parse(["3000", "--timeout", "soon"]) {} else { Issue.record("bad value") }
+        for bad in ["soon", "inf", "nan", "1e30", "0"] {
+            if case .usage = CLIArguments.parse(["3000", "--timeout", bad]) {} else { Issue.record("--timeout \(bad)") }
+            if case .usage = CLIArguments.parse(["3000", "--timeout=\(bad)"]) {} else { Issue.record("--timeout=\(bad)") }
+        }
         if case .usage = CLIArguments.parse(["--json"]) {} else { Issue.record("flags alone") }
     }
 
