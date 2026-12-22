@@ -43,7 +43,7 @@ struct NamesContent: View {
 
     @ViewBuilder private var off: some View {
         if let first = addresses.first(where: { !$0.duplicate }) {
-            Text(verbatim: "Type \(first.address) instead of localhost:\(first.remote)").font(.headline)
+            Text(verbatim: "Type \(first.address) instead of localhost:\(first.localPort)").font(.headline)
         } else {
             Text("Type a forward's name instead of its port").font(.headline)
         }
@@ -134,7 +134,7 @@ struct NamesContent: View {
                 Text(address.address).fontWeight(.semibold).foregroundStyle(address.duplicate ? .secondary : .primary)
             }
             Spacer(minLength: 8)
-            Text(showingStatus ? statusText(address) : "\(address.host), localhost:\(address.remote)")
+            Text(showingStatus ? statusText(address) : "\(address.host), localhost:\(address.localPort)")
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
@@ -162,7 +162,7 @@ struct NamesContent: View {
 /// `--snapshot-names`: the window in each state, for checking the layout.
 struct NamesSnapshot: View {
     private static let addresses = [
-        ForwardAddress(address: "api.localhost", name: "api", host: "devbox", text: "8080", remote: 8080, status: .notConnected),
+        ForwardAddress(address: "api.localhost", name: "api", host: "devbox", text: "8080 -> 9080", remote: 8080, status: .notConnected),
         ForwardAddress(address: "web.localhost", name: "web", host: "devbox", text: "8765", remote: 8765,
                        status: .ready(local: 8765)),
     ]

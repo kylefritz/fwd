@@ -255,6 +255,12 @@ public final class Updater: ObservableObject {
 
     /// Asks GitHub for the latest release and prepares it if it's newer.
     /// Network trouble is logged and otherwise ignored; the next check retries.
+    /// A check someone asked for: shows what it finds even if that version's banner was dismissed.
+    public func checkByHand() async {
+        dismissedVersion = nil
+        await check()
+    }
+
     public func check() async {
         guard !switchPending else { return }
         let token = generation

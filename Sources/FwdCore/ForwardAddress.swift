@@ -30,6 +30,13 @@ public struct ForwardAddress: Identifiable, Equatable, Sendable {
     /// remote port, gets it.
     public let duplicate: Bool
     public var id: String { "\(host)|\(text)" }
+    /// The laptop port: where the forward is, or where its entry asks for it.
+    public var localPort: Int {
+        switch status {
+        case .ready(let local), .waiting(let local?): return local
+        default: return (try? PortPattern.parse(text)).map { remote + $0.offset } ?? remote
+        }
+    }
 
     public init(address: String, name: String, host: String, text: String, remote: Int, status: Status,
                 duplicate: Bool = false) {
