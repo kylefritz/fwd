@@ -166,7 +166,7 @@ extension Comparable {
 /// fwd's own errors read well as-is; system errors need their localized text.
 func message(for error: Error) -> String {
     if error is PortPattern.ParseError || error is AppModelError || error is ScreenSharingError || error is VSCodeError
-        || error is SSHConfigFile.ExampleError { return "\(error)" }
+        || error is SSHConfigFile.ExampleError || error is SSHGuard.Failure { return "\(error)" }
     return error.localizedDescription
 }
 
@@ -407,7 +407,7 @@ struct FooterView: View {
                     Divider()
                     Button(updater.state == .checking ? "Checking for Updates…" : "Check for Updates…") {
                         Task {
-                            await updater.check()
+                            await updater.checkByHand()
                             if updater.state == .upToDate { note = "fwd \(updater.currentVersion) is the latest version." }
                             if updater.state == .idle { note = "Couldn't check for updates. See the log." }
                         }
@@ -452,7 +452,7 @@ struct FooterView: View {
         do {
             try CommandInstaller.install()
             commandInstalled = CommandInstaller.isInstalled
-            note = "Installed. Type fwd in a terminal to open this window."
+            note = "Installed. Type fwd open in a terminal to open this window."
             // Asking the login shell for its PATH can be slow; don't hold up the UI.
             Task.detached {
                 let onPath = CommandInstaller.binDirOnPath

@@ -62,21 +62,14 @@ brew install kylefritz/tap/fwd
 ```
 
 Homebrew installs the app from the release, already built, so there's
-nothing to compile and no Gatekeeper step.
+nothing to compile.
 Update with `brew upgrade fwd`; the app tells you when there's a new version.
 
 **Download**
 
 Grab `fwd.zip` from the [latest release](https://github.com/kylefritz/fwd/releases/latest),
-unzip it, drag `fwd.app` into `/Applications`, then run:
-
-```sh
-xattr -dr com.apple.quarantine /Applications/fwd.app
-```
-
-fwd isn't notarized by Apple, so without that line macOS says it *"could not
-verify fwd is free of malware"* the first time you open it. (Clicking **Open
-Anyway** in **System Settings → Privacy & Security** works too.) After that, a
+unzip it and drag `fwd.app` into `/Applications`. It's signed with a Developer ID
+and notarized by Apple, so it opens like any other app. A
 downloaded copy updates itself: it fetches new versions in the background
 and offers **Restart to update**.
 
@@ -391,8 +384,7 @@ version, the update channel, how fwd was installed and the macOS version,
 plus your IP address as the request arrives. Nothing else leaves your Mac.
 `send_usage_stats: false` stops the ping; `check_for_updates: false` stops
 both. The ping is write-only: updates never depend on it. They come over HTTPS from this repository and are checked for the right bundle,
-version and code signature before they're offered; they aren't signed with an
-Apple Developer ID.
+version and a valid code signature before they're offered.
 
 ## Development
 

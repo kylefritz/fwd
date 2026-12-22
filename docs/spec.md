@@ -576,13 +576,12 @@ else. The log stays on the machine unless the user puts it in an issue
   signed and not notarized, and the run carries a warning saying so. A copy
   of such a build downloaded with a browser is quarantined and Gatekeeper
   blocks it until the user approves it in System Settings or removes the
-  quarantine attribute. The README gives both sets of steps and the
-  build-from-source route, which has no such step.
+  quarantine attribute. That build's release notes give the steps.
 - Pull request previews and local builds are always ad-hoc signed, so the
   signing key is never in reach of a pull request's code. The updater checks
   only that a signature is valid, not who made it, so moving between a signed
   release and an ad-hoc preview works.
-- README covers: what it does, install (Homebrew first), the Gatekeeper step, the entry syntax,
+- README covers: what it does, install (Homebrew first), the entry syntax,
   requirements (key-based login that works without prompts), file locations,
   privacy, and troubleshooting with the log.
 

@@ -13,6 +13,16 @@ private func card(_ name: String, state: HostState = .connected, _ pills: [Pill]
 }
 
 @Suite struct ForwardAddressTests {
+    @Test func theLaptopPortIsWhereTheForwardIsOrWillBe() {
+        func port(_ text: String, _ status: ForwardAddress.Status) -> Int {
+            ForwardAddress(address: "a", name: "a", host: "h", text: text, remote: 3000, status: status).localPort
+        }
+        #expect(port("3000", .off) == 3000)
+        #expect(port("3000 -> 4000", .notConnected) == 4000)
+        #expect(port("3000 -> 4000", .waiting(local: nil)) == 4000)
+        #expect(port("3000 -> 4000", .ready(local: 4001)) == 4001, "moved because 4000 was taken")
+    }
+
     @Test func namesAreCleanedUpForAnAddress() {
         #expect(ForwardAddress.slug("web") == "web")
         #expect(ForwardAddress.slug("My API") == "my-api")

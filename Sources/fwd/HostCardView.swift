@@ -691,12 +691,13 @@ struct PillView: View {
     }
 
     private func help(_ style: StateStyle) -> String {
-        var text = style.words.prefix(1).uppercased() + style.words.dropFirst()
+        var sentences = [style.words.prefix(1).uppercased() + style.words.dropFirst()]
         if pill.moved, let local = pill.local {
-            text += ". The laptop port you asked for was taken, so this is on \(local)."
+            sentences.append("The laptop port you asked for was taken, so this is on \(local)")
         }
-        if pill.keep { text += ". Kept connected." }
-        return text + (pill.on ? " Click to turn off." : " Click to turn on.")
+        if pill.keep { sentences.append("Kept connected") }
+        sentences.append(pill.on ? "Click to turn off" : "Click to turn on")
+        return sentences.map { $0 + "." }.joined(separator: " ")
     }
 
     static let keepHelp = """
