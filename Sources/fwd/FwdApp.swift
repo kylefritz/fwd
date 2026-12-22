@@ -510,6 +510,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSPasteboard.general.setString(paths.logFile.path, forType: .string)
     }
 
+    /// Host names, addresses and the user name are always hidden: this gets pasted places.
+    func copyDiagnostics() {
+        let text = Diagnostics.text(
+            cards: model.cards, version: AppDelegate.reportVersion, macOS: Updater.systemVersion,
+            log: IssueReport.readLog(paths.logFile), home: NSHomeDirectory(), user: NSUserName(), now: Date())
+        copy(text)
+        model.log.write("copied diagnostics: \(model.cards.count) hosts, \(text.count) characters")
+    }
+
     func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)

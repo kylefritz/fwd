@@ -440,7 +440,7 @@ other order, fwd's entry is bumped to a nearby port as usual.
 - Footer: "Turn all off", the version, and a ••• menu in four groups, Title
   Case as macOS menus are: "Edit SSH Config", "Edit fwd Settings" (creates
   config.yaml with every option commented), "Show Log" (⌥: "Copy Log
-  Location"); "Report a Bug…", "Request a Feature…"; "Check for Updates…",
+  Location"), "Copy Diagnostics"; "Report a Bug…", "Request a Feature…"; "Check for Updates…",
   "Launch at Login" (a checkbox), "Install Terminal Command"; "Pop Out into a
   Window" (panel only), "Quit fwd" (⌘Q).
 - First run with no usable hosts shows a short explanation, an "Open ssh
@@ -687,6 +687,10 @@ app are not quarantined and launch normally.
 
 ## Reporting
 
+- **Copy Diagnostics** in the ••• menu puts fwd's state on the clipboard:
+  versions, each host that isn't idle with its ports and last error, and up
+  to 40 lines from the last 15 minutes of log. Host names, addresses, the home
+  folder and the user name are always hidden.
 - **Report a Bug…** and **Request a Feature…** in the ••• menu open a window
   with the kind, a title, how much log to include (none, 15 minutes, 1 hour,
   24 hours, 7 days; a bug defaults to the last hour, a feature request to

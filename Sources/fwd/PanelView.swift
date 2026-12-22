@@ -401,6 +401,11 @@ struct FooterView: View {
                         }
                     Button("Command Line Activity…") { app.showCommands() }
                         .help("The fwd commands run on this Mac and what ran them")
+                    Button("Copy Diagnostics") {
+                        app.copyDiagnostics()
+                        note = "Copied. It has your hosts' states and the last 15 minutes of log, with names hidden."
+                    }
+                    .help("fwd's state as text, to paste to someone helping you")
                     Divider()
                     Button("Report a Bug…") { app.showReport(.bug) }
                     Button("Request a Feature…") { app.showReport(.feature) }

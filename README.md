@@ -360,7 +360,10 @@ Again**. Until then `web.localhost:8765` still works with the port number.
 <details>
 <summary><b>Anything else</b></summary>
 
-Choose **Report a Bug…** in the ••• menu. Pick how much of the log to
+**Copy Diagnostics** in the ••• menu copies what fwd is doing right now, with
+host names hidden, to paste to whoever is helping you.
+
+To report it, choose **Report a Bug…** in the same menu. Pick how much of the log to
 include, check the preview, and fwd opens a prefilled GitHub issue. Sign-in
 tokens, IP addresses and your home folder are always removed, and host
 names can be. A log too long for the link is copied and opened in a text
