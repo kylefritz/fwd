@@ -592,7 +592,8 @@ else. The log stays on the machine unless the user puts it in an issue
   every 6 hours while awake, and on demand from "Check for updates". The
   automatic checks are skipped when `check_for_updates` is `false`.
 - If the release tag is a higher version than the running one, the zip is
-  downloaded in the background, unpacked to a temporary folder and checked:
+  downloaded in the background, unpacked to `~/Library/Application Support/fwd/updates`
+  (macOS empties the temporary folder after a few days) and checked:
   bundle identifier matches, version matches the tag, `codesign --verify`
   passes.
 - A version that is already downloaded and verified is not downloaded again
@@ -600,8 +601,11 @@ else. The log stays on the machine unless the user puts it in an issue
 - When it is ready the panel shows "fwd X.Y.Z is ready" with a "Restart to
   update" button and a link to the release notes, and the menu bar icon gets
   a small dot. Nothing restarts without the click.
-- On restart the app swaps the new bundle into place, keeping the old one
-  until the swap succeeds, then relaunches. Forwards drop for a moment and are
+- On restart the download is checked again, and fetched again if it was
+  damaged while it waited. The app swaps the new bundle into place, keeping
+  the old one until the swap succeeds, then quits. A shell script opens the
+  new copy, trying up to 5 times until it runs, and logs each step
+  (`relaunch: …`). Forwards drop for a moment and are
   re-applied at launch from `ports.yaml`.
 - If the app's folder is not writable, or any check fails, the panel instead
   offers "Open release page" and the reason is logged.

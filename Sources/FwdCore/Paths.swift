@@ -12,6 +12,9 @@ public struct Paths: Sendable {
     public var releasesURL: URL
     /// Recent releases including prereleases, for the beta channel.
     public var releasesListURL: URL
+    /// Downloaded updates wait here until the restart. Not the temporary
+    /// folder: macOS empties that after a few days.
+    public var updatesDir: URL
     /// Where update checks send a ping that counts installs (see worker/).
     /// Nil sends none. Update information always comes from GitHub.
     public var statsServer: URL?
@@ -36,7 +39,8 @@ public struct Paths: Sendable {
     public var controlSocket: URL { socketDir.appendingPathComponent("control.sock") }
 
     public init(configDir: URL, logFile: URL, sshConfigOverride: URL?, socketDir: URL, releasesURL: URL,
-                releasesListURL: URL? = nil) {
+                releasesListURL: URL? = nil, updatesDir: URL? = nil) {
+        self.updatesDir = updatesDir ?? configDir.appendingPathComponent("updates")
         self.configDir = configDir
         self.logFile = logFile
         self.sshConfigOverride = sshConfigOverride
@@ -54,10 +58,12 @@ public struct Paths: Sendable {
         var configDir = home.appendingPathComponent(".config/fwd")
         var logFile = home.appendingPathComponent("Library/Logs/fwd/fwd.log")
         var socketDir = URL(fileURLWithPath: "/tmp/fwd-\(getuid())")
+        var updatesDir = home.appendingPathComponent("Library/Application Support/fwd/updates")
         if let override = env["FWD_HOME"], !override.isEmpty {
             let base = URL(fileURLWithPath: override)
             configDir = base.appendingPathComponent("config")
             logFile = base.appendingPathComponent("logs/fwd.log")
+            updatesDir = base.appendingPathComponent("updates")
             socketDir = URL(fileURLWithPath: "/tmp/fwd-\(getuid())-\(shortHash(override))")
         }
         let sshConfig = env["FWD_SSH_CONFIG"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
@@ -65,7 +71,7 @@ public struct Paths: Sendable {
             ?? URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
         let list = env["FWD_RELEASES_LIST_URL"].flatMap(URL.init(string:))
         var paths = Paths(configDir: configDir, logFile: logFile, sshConfigOverride: sshConfig,
-                          socketDir: socketDir, releasesURL: releases, releasesListURL: list)
+                          socketDir: socketDir, releasesURL: releases, releasesListURL: list, updatesDir: updatesDir)
         // An empty FWD_STATS_SERVER sends no pings.
         if let server = env["FWD_STATS_SERVER"] {
             paths.statsServer = server.isEmpty ? nil : URL(string: server)

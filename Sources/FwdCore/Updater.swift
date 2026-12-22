@@ -167,8 +167,10 @@ public final class Updater: ObservableObject {
     private var generation = 0
     /// Set from `switchTo` until `install()`: no checks in between.
     private var switchPending = false
-    private let stagingDir = FileManager.default.temporaryDirectory
-        .appendingPathComponent("fwd-update-\(UUID().uuidString.prefix(8))")
+    private let updatesDir: URL
+    /// This run's folder in `updatesDir`.
+    private let stagingDir: URL
+    private static let stagingPrefix = "fwd-update-"
 
     /// `releasesURL` answers with the latest release (GitHub skips
     /// prereleases there); `releasesListURL` with all recent ones, for beta.
@@ -178,12 +180,17 @@ public final class Updater: ObservableObject {
                 trustedDownloads: String = "https://github.com/\(Paths.repository)/releases/download/",
                 statsServer: URL? = nil, installID: String? = nil,
                 osVersion: String = Updater.systemVersion,
+                updatesDir: URL? = nil,
                 sendStats: @escaping () -> Bool = { true },
                 channel: @escaping () -> UpdateChannel = { .stable }) {
         self.trustedDownloads = trustedDownloads
         self.statsServer = statsServer
         self.installID = installID
         self.osVersion = osVersion
+        // Only one fwd may use a given folder: it clears what others left there.
+        let updatesDir = updatesDir ?? FileManager.default.temporaryDirectory.appendingPathComponent("fwd-updates-\(UUID().uuidString)")
+        self.updatesDir = updatesDir
+        self.stagingDir = updatesDir.appendingPathComponent("\(Self.stagingPrefix)\(UUID().uuidString.prefix(8))")
         self.sendStats = sendStats
         self.releasesURL = releasesURL
         self.releasesListURL = releasesListURL
@@ -251,6 +258,12 @@ public final class Updater: ObservableObject {
     public func check() async {
         guard !switchPending else { return }
         let token = generation
+        // Don't keep offering a download that's no longer there.
+        if kind == .release, case .ready(let version, _) = state, staged.flatMap(Self.bundleVersion) == nil {
+            log.write("update \(version) is gone from disk; getting it again")
+            staged = nil
+            state = .idle
+        }
         let before = state
         // Keep a waiting "Restart to update" on screen while re-checking.
         if case .ready = before {} else { state = .checking }
@@ -294,6 +307,7 @@ public final class Updater: ObservableObject {
             }
         } catch {
             log.write("update check failed: \(error.localizedDescription)")
+            guard token == generation else { return }
             state = (before == .checking) ? .idle : before
         }
     }
@@ -382,6 +396,7 @@ public final class Updater: ObservableObject {
             // A folder per version and switch, so a ready update stays
             // installable while another one downloads. The older folder goes
             // once this one is in.
+            removeLeftovers()
             let work = stagingDir.appendingPathComponent("\(label)-\(token)")
             try? FileManager.default.removeItem(at: work)
             try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
@@ -421,6 +436,15 @@ public final class Updater: ObservableObject {
             guard token == generation else { return }
             // A ready update is untouched, so keep offering it.
             state = (fallback == .checking) ? .idle : fallback
+        }
+    }
+
+    /// Clears what earlier runs downloaded and never installed.
+    private func removeLeftovers() {
+        let folders = (try? FileManager.default.contentsOfDirectory(at: updatesDir, includingPropertiesForKeys: nil)) ?? []
+        for folder in folders where folder.lastPathComponent.hasPrefix(Self.stagingPrefix)
+            && folder.lastPathComponent != stagingDir.lastPathComponent {
+            try? FileManager.default.removeItem(at: folder)
         }
     }
 
@@ -487,16 +511,38 @@ public final class Updater: ObservableObject {
 
     /// Puts the prepared version in place and returns the bundle to launch.
     /// The running app then relaunches from that path and quits.
-    public func install() throws -> URL {
+    ///
+    /// The download may have waited for days, so it's checked again first. A
+    /// damaged one is dropped, and the next check gets a new copy.
+    public func install() async throws -> URL {
         defer { switchPending = false }
-        guard case .ready = state, let staged else { throw UpdateError.nothingReady }
+        guard case .ready(let version, _) = state, let staged else { throw UpdateError.nothingReady }
         if kind == .homebrew { return staged }
+        // No check may start, or finish, while this one is being verified.
+        switchPending = true
+        generation += 1
+        guard Self.bundleVersion(staged).flatMap(Version.init) == Version(version), await verifySignature(staged) else {
+            log.write("update \(version) was damaged while it waited; not installed")
+            self.staged = nil
+            state = .idle
+            throw UpdateError.damaged
+        }
         try Self.swap(newBundle: staged, into: bundleURL)
         log.write("update installed at \(bundleURL.path)")
         return bundleURL
     }
 
-    public enum UpdateError: Error { case nothingReady }
+    public enum UpdateError: Error, LocalizedError {
+        case nothingReady
+        case damaged
+
+        public var errorDescription: String? {
+            switch self {
+            case .nothingReady: return "no update is ready"
+            case .damaged: return "the downloaded update was damaged"
+            }
+        }
+    }
 
     /// Replaces `current` with `newBundle`, restoring the original if the
     /// move fails partway.
