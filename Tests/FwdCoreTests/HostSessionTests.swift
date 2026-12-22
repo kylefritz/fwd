@@ -48,6 +48,31 @@ import Testing
         #expect(s.active.isEmpty)
     }
 
+    @Test func aCancelThatFailsIsAskedAgain() async throws {
+        let factory = Factory()
+        factory.configure = { $0.cancelFailures = 2 }
+        let s = session(factory)
+        await s.setEntries([Entry(port: "3000"), Entry(port: "4000")])
+        await s.connect()
+        try await eventually("both up") { s.active.count == 2 }
+        await s.setEntries([Entry(port: "4000")])
+        #expect(s.active[3000] != nil, "ssh still has it, so it isn't called gone")
+        try await eventually("gone after another try") { s.active[3000] == nil }
+        #expect(factory.made[0].forwards.map(\.remote) == [4000])
+    }
+
+    @Test func aCancelThatNeverWorksIsGivenUp() async throws {
+        let factory = Factory()
+        factory.configure = { $0.cancelFailures = 100 }
+        let s = session(factory)
+        await s.setEntries([Entry(port: "3000"), Entry(port: "4000")])
+        await s.connect()
+        try await eventually("both up") { s.active.count == 2 }
+        await s.setEntries([Entry(port: "4000")])
+        try await eventually("given up") { s.active[3000] == nil }
+        #expect(factory.made[0].cancelFailures == 97)
+    }
+
     @Test func aClickGivesUpAfterTheShortSchedule() async throws {
         let factory = Factory()
         factory.configure = { $0.startError = .unreachable("Operation timed out") }

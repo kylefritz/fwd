@@ -187,6 +187,7 @@ public final class AppModel: ObservableObject {
     /// This many in the window is a loop worth telling you about.
     static let outsideNoticeAt = 3
     private var lookingForSessions = false
+    private var refreshingStatus = false
     /// Hosts whose sign-in page other programs' ssh can't open, and how many
     /// pages each guard has kept from opening since fwd started.
     private var guardedHosts: Set<String> = []
@@ -885,14 +886,19 @@ public final class AppModel: ObservableObject {
     // MARK: Live status
 
     private func refreshLiveStatus() async {
+        // A slow pass isn't joined by a second one.
+        guard !refreshingStatus else { return }
+        refreshingStatus = true
+        defer { refreshingStatus = false }
         let masters = Set(sessions.values.compactMap(\.masterPID))
+        let ports = Set(configForwards.values.joined().filter { $0.kind == .local }.map(\.listenPort))
+        let local = await ConfigForwards.localStatuses(ports: ports, fwdMasters: masters)
         var status: [String: [ConfigForward: ConfigForwardStatus]] = [:]
         for (host, forwards) in configForwards {
             for forward in forwards {
                 switch forward.kind {
                 case .local:
-                    status[host, default: [:]][forward] =
-                        await ConfigForwards.localStatus(port: forward.listenPort, fwdMasters: masters)
+                    status[host, default: [:]][forward] = local[forward.listenPort] ?? .notForwarded
                 case .remote:
                     if let session = sessions[host], session.state == .connected, let listening = session.listening {
                         status[host, default: [:]][forward] = listening.contains(forward.listenPort) ? .on : .notForwarded

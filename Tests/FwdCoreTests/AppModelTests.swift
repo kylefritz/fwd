@@ -451,10 +451,11 @@ import Testing
     }
 
     @Test func statusParsers() {
-        #expect(ConfigForwards.interpret(lsofFields: "", fwdMasters: []) == .notForwarded)
-        #expect(ConfigForwards.interpret(lsofFields: "p412\ncssh\nf5\n", fwdMasters: []) == .on)
-        #expect(ConfigForwards.interpret(lsofFields: "p412\ncssh\n", fwdMasters: [412]) == .taken("fwd"))
-        #expect(ConfigForwards.interpret(lsofFields: "p77\ncnode\n", fwdMasters: [412]) == .taken("node"))
+        #expect(ConfigForwards.interpret(lsofFields: "", fwdMasters: []).isEmpty)
+        #expect(ConfigForwards.interpret(lsofFields: "p412\ncssh\nf5\nn127.0.0.1:3000\nf6\nn[::1]:3000\n", fwdMasters: []) == [3000: .on])
+        #expect(ConfigForwards.interpret(lsofFields: "p412\ncssh\nf5\nn127.0.0.1:3000\n", fwdMasters: [412]) == [3000: .taken("fwd")])
+        #expect(ConfigForwards.interpret(lsofFields: "p77\ncnode\nf9\nn*:8080\np412\ncssh\nf5\nn127.0.0.1:3000\n", fwdMasters: [])
+                == [8080: .taken("node"), 3000: .on], "one lsof answers for every port")
 
         let nettop = """
         ,bytes_in,bytes_out,

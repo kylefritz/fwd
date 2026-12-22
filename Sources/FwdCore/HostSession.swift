@@ -57,6 +57,9 @@ public final class HostSession {
     public private(set) var entries: [Entry] = []
     /// Live forwards, by remote port.
     public private(set) var active: [Int: Forward] = [:]
+    /// Forwards ssh wouldn't cancel, by remote port, with how often it was asked.
+    private var cancelFailures: [Int: Int] = [:]
+    private var lastScanError: String?
     /// Remote ports that should be forwarded but couldn't be, with the reason.
     public private(set) var blocked: [Int: String] = [:]
     /// Remote listening ports from the last scan; nil before the first scan
@@ -388,6 +391,8 @@ public final class HostSession {
     private func releaseAll() {
         for forward in active.values { allocator.release(forward.local) }
         active = [:]
+        cancelFailures = [:]
+        lastScanError = nil
         blocked = [:]
         listening = nil
         scanUnavailable = false
@@ -517,6 +522,7 @@ public final class HostSession {
         do {
             let result = try await RemoteScanner.scan(conn)
             guard gen == generation else { return }
+            lastScanError = nil
             if result != listening {
                 if let result {
                     // Only what changed: a busy remote has dozens of listeners.
@@ -538,7 +544,10 @@ public final class HostSession {
             if !(await conn.isAlive()) {
                 linkDied(gen)
             } else {
-                log.write("scan failed: \((error as? ConnectionError)?.message ?? "\(error)")", host: host)
+                // Once per problem, not once per scan (every few seconds).
+                let message = (error as? ConnectionError)?.message ?? "\(error)"
+                if message != lastScanError { log.write("scan failed: \(message)", host: host) }
+                lastScanError = message
             }
         }
     }
@@ -562,11 +571,23 @@ public final class HostSession {
         var stillBlocked: [Int: String] = [:]
 
         for forward in plan.cancel {
-            try? await conn.cancelForward(local: forward.local, remote: forward.remote)
+            var failure: String?
+            do { try await conn.cancelForward(local: forward.local, remote: forward.remote) }
+            catch { failure = (error as? ConnectionError)?.message ?? "\(error)" }
             guard gen == generation, linkAlive else { return }
+            if let failure {
+                // ssh still holds the port, so keep the forward and ask again after
+                // the next scan. Three times, in case ssh never had it.
+                let tries = cancelFailures[forward.remote, default: 0] + 1
+                cancelFailures[forward.remote] = tries
+                log.write("couldn't cancel \(forward.remote) (laptop \(forward.local)): \(failure)"
+                          + (tries < 3 ? "" : "; giving up"), host: host)
+                if tries < 3 { continue }
+            }
+            cancelFailures[forward.remote] = nil
             allocator.release(forward.local)
             active[forward.remote] = nil
-            log.write("cancelled \(forward.remote) (laptop \(forward.local))", host: host)
+            if failure == nil { log.write("cancelled \(forward.remote) (laptop \(forward.local))", host: host) }
         }
 
         for want in plan.add {

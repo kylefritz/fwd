@@ -112,11 +112,13 @@ public struct Preferences: Codable, Equatable, Sendable {
     public init() {}
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        checkForUpdates = try c.decodeIfPresent(Bool.self, forKey: .checkForUpdates) ?? true
         // A typo shouldn't throw away the other settings.
+        checkForUpdates = (try? c.decodeIfPresent(Bool.self, forKey: .checkForUpdates)) ?? true
         let channel = try? c.decodeIfPresent(String.self, forKey: .updateChannel)
         updateChannel = channel.flatMap { UpdateChannel(rawValue: $0.lowercased()) } ?? .stable
-        sendUsageStats = (try? c.decodeIfPresent(Bool.self, forKey: .sendUsageStats)) ?? true
+        // Set to something unreadable ("flase") most likely meant off, so no ping.
+        do { sendUsageStats = try c.decodeIfPresent(Bool.self, forKey: .sendUsageStats) ?? true }
+        catch { sendUsageStats = false }
         herdr = (try? c.decodeIfPresent(Bool.self, forKey: .herdr)) ?? true
     }
 
@@ -163,13 +165,11 @@ public final class Store {
 
     // MARK: ports.yaml (the user's file)
 
-    /// A missing or empty file is an empty list. A malformed one throws, and
-    /// callers must then leave both their state and the file alone.
+    /// A missing or empty file is an empty list. A malformed or unreadable one
+    /// throws, and callers must then leave both their state and the file alone.
     public func loadPorts() throws -> PortsFile {
-        guard let text = try? String(contentsOf: paths.portsFile, encoding: .utf8) else {
-            return PortsFile()
-        }
-        return try Self.decodePorts(text)
+        guard FileManager.default.fileExists(atPath: paths.portsFile.path) else { return PortsFile() }
+        return try Self.decodePorts(String(contentsOf: paths.portsFile, encoding: .utf8))
     }
 
     public static func decodePorts(_ text: String) throws -> PortsFile {
@@ -279,12 +279,19 @@ public final class Store {
         try write(Self.preferencesTemplate, to: paths.preferencesFile)
     }
 
+    /// Missing, or nothing but comments, means the defaults. A file that can't
+    /// be read may be turning the usage ping off, so then nothing is sent.
     public func loadPreferences() -> Preferences {
-        guard let text = try? String(contentsOf: paths.preferencesFile, encoding: .utf8),
-              let prefs = try? YAMLDecoder().decode(Preferences.self, from: text) else {
-            return Preferences()
+        guard FileManager.default.fileExists(atPath: paths.preferencesFile.path) else { return Preferences() }
+        do {
+            let text = try String(contentsOf: paths.preferencesFile, encoding: .utf8)
+            guard try Yams.compose(yaml: text) != nil else { return Preferences() }
+            return try YAMLDecoder().decode(Preferences.self, from: text)
+        } catch {
+            var prefs = Preferences()
+            prefs.sendUsageStats = false
+            return prefs
         }
-        return prefs
     }
 
     private func write(_ text: String, to url: URL) throws {

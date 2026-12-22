@@ -279,7 +279,10 @@ public enum SSHGuard {
         guard await takes(host: host, paths: paths) else {
             // Put everything back as it was.
             try? write(before, paths: paths)
-            if addInclude { try? overwrite(paths.sshConfig, with: config) }
+            // From the file as it is now: it may have been saved again meanwhile.
+            if addInclude, let now = try? String(contentsOf: paths.sshConfig, encoding: .utf8) {
+                try? overwrite(paths.sshConfig, with: removingInclude(now, paths: paths))
+            }
             if before.isEmpty { try? FileManager.default.removeItem(at: paths.guardFile) }
             try? FileManager.default.removeItem(at: standInDir(host: host, paths: paths))
             log.write("guard: ssh still runs the host's own ProxyCommand with the guard in place, so it was taken back out",
@@ -345,7 +348,9 @@ public enum SSHGuard {
         if kept != entries {
             do {
                 if kept.isEmpty {
-                    try overwrite(paths.sshConfig, with: removingInclude(config, paths: paths))
+                    // Read again: asking ssh took a while, and the file may have been saved since.
+                    let now = try String(contentsOf: paths.sshConfig, encoding: .utf8)
+                    try overwrite(paths.sshConfig, with: removingInclude(now, paths: paths))
                     try? FileManager.default.removeItem(at: paths.guardFile)
                 } else {
                     try write(kept, paths: paths)

@@ -32,6 +32,26 @@ import Testing
         #expect(text.contains("[mbar]"), "host names stay unless asked")
     }
 
+    @Test func ipv6AddressesAreRemovedAndTimesAreNot() {
+        func redact(_ line: String) -> String {
+            IssueReport.redact(line, hosts: [], hideHosts: true, home: "", user: "")
+        }
+        #expect(redact("refused a connection from fe80::1c2d:3e4f%en0.51234") == "refused a connection from [ip]")
+        #expect(redact("to 2001:db8:0:0:0:0:0:1 port 22") == "to [ip] port 22")
+        #expect(redact("listening on [2001:db8::7]:3000") == "listening on [[ip]]:3000")
+        #expect(redact("mapped ::ffff:10.20.30.40 here") == "mapped [ip] here")
+        let plain = "2026-10-15T10:42:30.038-04:00 took 1:02:03, std::dec"
+        #expect(redact(plain) == plain)
+    }
+
+    @Test func fwdsOwnFileNamesAreNotHostNames() {
+        func redact(_ line: String) -> String {
+            IssueReport.redact(line, hosts: [], hideHosts: true, home: "", user: "")
+        }
+        #expect(redact("opened /Applications/fwd.app and ports.yaml") == "opened /Applications/fwd.app and ports.yaml")
+        #expect(redact("from fwd.app.example.com, notes.app") == "from [hostname], [hostname]")
+    }
+
     @Test func hostNamesCanBeReplaced() {
         let text = IssueReport.redact(log, hosts: ["mbar", "vdesk"], hideHosts: true, home: "/Users/kfritz", user: "kfritz")
         #expect(!text.contains("mbar"))

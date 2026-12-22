@@ -18,6 +18,12 @@ public enum Invocation: Equatable {
 public enum CLIArguments {
     public static let commands = ["forward", "status", "wait", "off", "remove", "keep", "connect", "guard", "screen", "code", "try"]
 
+    /// Up to a day: an endless or enormous number can't be waited for.
+    private static func parseTimeout(_ text: String) -> Double? {
+        guard let seconds = Double(text), seconds > 0, seconds <= 86_400 else { return nil }
+        return seconds
+    }
+
     public static func parse(_ args: [String]) -> Invocation {
         // A bare fwd only explains itself, so trying it has no side effects.
         if args.isEmpty { return .help }
@@ -43,14 +49,14 @@ public enum CLIArguments {
             case "--all": all = true
             case "--timeout":
                 guard i < args.count else { return usage("--timeout needs a number of seconds") }
-                guard let seconds = Double(args[i]), seconds > 0 else {
+                guard let seconds = parseTimeout(args[i]) else {
                     return usage("--timeout needs a number of seconds, not \"\(args[i])\"")
                 }
                 timeout = seconds
                 i += 1
             default:
                 if arg.hasPrefix("--timeout=") {
-                    guard let seconds = Double(arg.dropFirst("--timeout=".count)), seconds > 0 else {
+                    guard let seconds = parseTimeout(String(arg.dropFirst("--timeout=".count))) else {
                         return usage("--timeout needs a number of seconds")
                     }
                     timeout = seconds

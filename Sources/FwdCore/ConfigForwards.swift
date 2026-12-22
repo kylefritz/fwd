@@ -37,22 +37,34 @@ public enum ConfigForwards {
 
     /// Who, if anyone, is listening on a laptop port.
     public static func localStatus(port: Int, fwdMasters: Set<Int32>) async -> ConfigForwardStatus {
-        let result = await Shell.run(
-            "/usr/sbin/lsof", ["-nP", "-iTCP:\(port)", "-sTCP:LISTEN", "-Fpc"], timeout: 5)
+        await localStatuses(ports: [port], fwdMasters: fwdMasters)[port] ?? .notForwarded
+    }
+
+    /// The same for several ports, with one `lsof`. Ports nobody listens on are left out.
+    public static func localStatuses(ports: Set<Int>, fwdMasters: Set<Int32>) async -> [Int: ConfigForwardStatus] {
+        guard !ports.isEmpty else { return [:] }
+        let list = ports.sorted().map(String.init).joined(separator: ",")
+        let result = await Shell.run("/usr/sbin/lsof", ["-nP", "-iTCP:\(list)", "-sTCP:LISTEN", "-Fpcn"], timeout: 5)
         return interpret(lsofFields: result.stdout, fwdMasters: fwdMasters)
     }
 
-    /// `lsof -F pc` prints `p<pid>` then `c<command>` per process.
-    static func interpret(lsofFields: String, fwdMasters: Set<Int32>) -> ConfigForwardStatus {
+    /// `lsof -F pcn` prints `p<pid>` and `c<command>` per process, then `n<address>:<port>`
+    /// per socket. The first process listed for a port is the one named.
+    static func interpret(lsofFields: String, fwdMasters: Set<Int32>) -> [Int: ConfigForwardStatus] {
+        var found: [Int: ConfigForwardStatus] = [:]
         var pid: Int32?
         var command: String?
         for line in lsofFields.split(whereSeparator: \.isNewline) {
-            if line.hasPrefix("p"), pid == nil { pid = Int32(line.dropFirst()) }
-            if line.hasPrefix("c"), command == nil { command = String(line.dropFirst()) }
+            let value = line.dropFirst()
+            switch line.first {
+            case "p": (pid, command) = (Int32(value), nil)
+            case "c": command = String(value)
+            case "n":
+                guard let pid, let port = value.split(separator: ":").last.flatMap({ Int($0) }), found[port] == nil else { continue }
+                found[port] = fwdMasters.contains(pid) ? .taken("fwd") : command == "ssh" ? .on : .taken(command ?? "pid \(pid)")
+            default: break
+            }
         }
-        guard let pid else { return .notForwarded }
-        if fwdMasters.contains(pid) { return .taken("fwd") }
-        if command == "ssh" { return .on }
-        return .taken(command ?? "pid \(pid)")
+        return found
     }
 }
