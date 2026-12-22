@@ -15,8 +15,15 @@ PREFIX ?= /Applications
 build:
 	swift build -c release
 
+# The end-to-end tests start sshd on the main thread, which the unit tests share;
+# together on a slow CI runner they starved each other past their time limits.
 test:
+ifeq ($(strip $(TEST_ARGS)),)
+	swift test $(TEST_FLAGS) --skip IntegrationTests
+	swift test $(TEST_FLAGS) --skip-build --filter IntegrationTests
+else
 	swift test $(TEST_FLAGS) $(TEST_ARGS)
+endif
 
 app: build
 	VERSION=$(VERSION) PREVIEW="$(PREVIEW)" scripts/bundle.sh
