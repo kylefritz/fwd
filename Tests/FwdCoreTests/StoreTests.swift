@@ -135,6 +135,8 @@ func tempPaths() -> Paths {
     @Test(arguments: [
         "check_for_updates: flase\nsend_usage_stats: false\n",
         "send_usage_stats: flase\n",
+        "send_usage_stats:\n",
+        "send_usage_stats: null\n",
         "send_usage_stats: false\nupdate_channel: [\n",
     ])
     func aTypoNeverTurnsTheUsagePingBackOn(_ yaml: String) throws {

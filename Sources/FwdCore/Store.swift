@@ -116,9 +116,8 @@ public struct Preferences: Codable, Equatable, Sendable {
         checkForUpdates = (try? c.decodeIfPresent(Bool.self, forKey: .checkForUpdates)) ?? true
         let channel = try? c.decodeIfPresent(String.self, forKey: .updateChannel)
         updateChannel = channel.flatMap { UpdateChannel(rawValue: $0.lowercased()) } ?? .stable
-        // Set to something unreadable ("flase") most likely meant off, so no ping.
-        do { sendUsageStats = try c.decodeIfPresent(Bool.self, forKey: .sendUsageStats) ?? true }
-        catch { sendUsageStats = false }
+        // Set to something unreadable ("flase", or nothing) most likely meant off, so no ping.
+        sendUsageStats = c.contains(.sendUsageStats) ? (try? c.decode(Bool.self, forKey: .sendUsageStats)) ?? false : true
         herdr = (try? c.decodeIfPresent(Bool.self, forKey: .herdr)) ?? true
     }
 

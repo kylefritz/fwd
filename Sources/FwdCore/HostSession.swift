@@ -592,6 +592,8 @@ public final class HostSession {
 
         for want in plan.add {
             guard gen == generation, linkAlive else { return }
+            // Its old forward wouldn't cancel; wait until it does.
+            guard active[want.remote] == nil else { continue }
             let key = Self.stickyKey(host: host, entry: want.entry, remote: want.remote)
             guard let local = allocator.allocate(wanted: want.wantedLocal, key: key) else {
                 stillBlocked[want.remote] = "No free laptop port near \(want.wantedLocal)"

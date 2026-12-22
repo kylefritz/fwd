@@ -61,6 +61,19 @@ import Testing
         #expect(factory.made[0].forwards.map(\.remote) == [4000])
     }
 
+    @Test func aReplacementWaitsForTheCancel() async throws {
+        let factory = Factory()
+        factory.configure = { $0.cancelFailures = 1 }
+        let s = session(factory)
+        await s.setEntries([Entry(port: "3000")])
+        await s.connect()
+        try await eventually("up") { s.active[3000]?.local == 3000 }
+        await s.setEntries([Entry(port: "3000 -> 5000")])
+        #expect(s.active[3000]?.local == 3000, "the old one is still there, so it's still tracked")
+        try await eventually("moved") { s.active[3000]?.local == 5000 }
+        #expect(factory.made[0].forwards.map(\.local) == [5000], "nothing left behind")
+    }
+
     @Test func aCancelThatNeverWorksIsGivenUp() async throws {
         let factory = Factory()
         factory.configure = { $0.cancelFailures = 100 }
