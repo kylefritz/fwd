@@ -38,10 +38,9 @@ number usually means releasing again rather than taking it back.
 
 ## Check pull requests for bot reviews
 
-Bots review pull requests here: GitHub Copilot, and Codex (the
-`chatgpt-codex-connector` app), which leaves inline comments with a
-priority badge like P2. After each push to a pull request, and again
-before merging, read what they left:
+Codex (the `chatgpt-codex-connector` app) reviews pull requests here and
+leaves inline comments with a priority badge like P2. After each push to a
+pull request, and again before merging, read what it left:
 
 ```sh
 gh pr view 42 --json reviews,comments    # reviews and top-level comments
@@ -49,7 +48,7 @@ gh api repos/kylefritz/fwd/pulls/42/comments --jq '.[] | "\(.user.login) \(.path
 ```
 
 The second command lists the inline comments on lines of code, where most
-bot findings land; `gh pr view` doesn't show those. Bots can take a few
+findings land; `gh pr view` doesn't show those. Codex can take a few
 minutes after a push, so check again once CI is done. Fix each finding that
 holds up, or say in the pull request why it doesn't, before merging.
 
