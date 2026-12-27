@@ -31,10 +31,12 @@ Pick the number by what changed since the last release (`git log
 - a new feature or a change in behavior bumps the minor: 0.2.1 → 0.3.0;
 - only fixes bump the patch: 0.3.0 → 0.3.1.
 
-The beta number is just a guess at the next patch, so don't copy it. Say
-which number you'd use and why, and ask before pushing the tag. Once the
-release run starts, cancelling it may not stop it publishing, so a wrong
-number usually means releasing again rather than taking it back.
+The beta number is just a guess at the next patch, so don't copy it. Minor
+and patch releases ship without asking: push the tag, then say which number
+you used and why. Ask first for a major bump, including 1.0.0. Check the
+number before you push. Once the release run starts, cancelling it may not
+stop it publishing, so a wrong number usually means releasing again rather
+than taking it back.
 
 ## Check pull requests for bot reviews
 
